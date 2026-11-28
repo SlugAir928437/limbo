@@ -23,9 +23,8 @@ Limbo 是一款运行在 Android 上的虚拟机模拟器，基于 [QEMU](https:
  * [Llerey/panvk-kbase-android](https://github.com/Llerey/panvk-kbase-android)（zink 的 Android 表面 `VK_KHR_android_surface` 实现参考）
 
 仓库维护者
- * [FreshingAir](https://github.com/FreshingAir)
- * [WangGuangYuWen](https://github.com/WangGuangYuWen)
- * <img width="32" height="32" alt="深度求索" src=".github/deepseek-color.svg" />
+
+[![SlugAir928437/limbo contributors](https://shieldcn.dev/contributors/SlugAir928437/limbo.svg?title=false&mode=light)](https://github.com/SlugAir928437/limbo/graphs/contributors)
 
 ## Star History
 

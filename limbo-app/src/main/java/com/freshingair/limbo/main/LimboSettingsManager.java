@@ -42,9 +42,6 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import com.freshingair.limbo.R;
-import com.freshingair.limbo.machine.ArchDefinitions;
-import com.freshingair.limbo.machine.Machine;
-import com.freshingair.limbo.machine.MachineController;
 import com.freshingair.limbo.network.NetworkUtils;
 import com.freshingair.limbo.toast.ToastUtils;
 
@@ -505,14 +502,15 @@ public class LimboSettingsManager extends PreferenceActivity {
         migrateCpuAffinityPreference();
         addPrefs();
         setupCpuAffinityPreference();
-        // "显示 GTK 内置菜单" 只对 GTK 显示方式有意义，其他显示方式下隐藏。
+        // "显示 GTK 内置菜单" 只对 GTK 显示方式有意义。这里按“当前安装包
+        // 是否支持 GTK”判断，而不是机器当前选择的显示方式：用户通常先打开
+        // 这个开关、再把机器切到 GTK，按当前 UI 判断会让开关根本找不到。
         Preference gtkMenubar = getPreferenceManager().findPreference("gtkShowMenubar");
         if (gtkMenubar != null) {
-            Machine machine = MachineController.getInstance().getMachine();
-            boolean gtkUi = machine != null
-                    && "GTK".equals(ArchDefinitions.resolveUI(machine.getUI()));
+            boolean gtkAvailable = BuildFeatures.gtk()
+                    && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S;
             // Preference 没有 setVisible()，只能从父分组里移除。
-            if (!gtkUi && gtkMenubar.getParent() != null) {
+            if (!gtkAvailable && gtkMenubar.getParent() != null) {
                 gtkMenubar.getParent().removePreference(gtkMenubar);
             }
         }

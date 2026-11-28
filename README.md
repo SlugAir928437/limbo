@@ -12,7 +12,9 @@ Limbo 是一款运行在 Android 上的虚拟机模拟器，基于 [QEMU](https:
  * [GNOME/gtk](https://github.com/GNOME/gtk)（实现 GTK 显示）
  * [syunnPC/qemu-system-ia64](https://github.com/syunnPC/qemu-system-ia64)（IA-64 架构模拟支持）
  * [AnyLaySys/qemu-gunyah](https://github.com/AnyLaySys/qemu-gunyah)（gunyah 加速）
+ * [AnyLaySys/edk2-aarch64-gunyah](https://github.com/AnyLaySys/edk2-aarch64-gunyah)（gunyah 加速专有 edk2 固件）
  * [AnyLaySys/qemu-gzvm](https://github.com/AnyLaySys/qemu-gzvm)（gzvm 加速）
+ * [AnyLaySys/edk2-aarch64-gzvm](https://github.com/AnyLaySys/edk2-aarch64-gzvm)（gzvm 加速专有 edk2 固件）
  * [AnyLaySys/als](https://github.com/AnyLaySys/als)（AGL 显示通道接口设计）
  * [ruvolof/nc-for-android](https://github.com/ruvolof/nc-for-android)（实现 QEMU Console）
  * [rosuH/AndroidFilePicker](https://github.com/rosuH/AndroidFilePicker)（文件选取器）

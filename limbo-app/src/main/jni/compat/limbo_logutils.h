@@ -79,7 +79,17 @@ static inline int limbo_vfprintf(FILE *stream, const char *format, va_list ap){
 
 //Generic
 #define printf(...) __android_log_print(ANDROID_LOG_DEBUG, TAG, __VA_ARGS__)
-#define vprintf(...) __android_log_print(ANDROID_LOG_DEBUG, TAG, __VA_ARGS__)
+
+// vprintf() receives its arguments as a va_list, so it cannot be expanded into
+// __android_log_print(..., fmt, ap): that would pass the va_list object itself
+// as one variadic argument and every %s/%d in fmt would read garbage (this is
+// why QEMU's "qemu_printf()" output showed up in logcat as "?5buv(null)
+// devices:"). Forward it through __android_log_vprint() instead.
+static inline int limbo_vprintf(const char *tag, const char *format, va_list ap){
+    return __android_log_vprint(ANDROID_LOG_DEBUG, tag, format, ap);
+}
+#define vprintf(...) limbo_vprintf(TAG, __VA_ARGS__)
+
 #define perror(x) __android_log_print(ANDROID_LOG_ERROR, TAG, x)
 
 //QEMU Logging rerouting

@@ -22,6 +22,7 @@ Limbo 是一款运行在 Android 上的虚拟机模拟器，基于 [QEMU](https:
 
 仓库维护者
  * [FreshingAir](https://github.com/FreshingAir)
+ * [WangGuangYuWen](https://github.com/WangGuangYuWen)
  * <img width="32" height="32" alt="深度求索" src=".github/deepseek-color.svg" />
 
 ## Star History

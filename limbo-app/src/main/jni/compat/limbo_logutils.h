@@ -19,6 +19,10 @@
 #ifndef _LIMBO_LOGUTILS_H
 #define	_LIMBO_LOGUTILS_H
 
+/* 本头通过 QEMU 的 -include 强制带入每个编译单元，.S 汇编也会被带上。
+   汇编预处理器不认识 C 声明和系统头，必须整体跳过。 */
+#if !defined(__ASSEMBLER__)
+
 #include <stdio.h>
 #include <string.h>
 #include <android/log.h>
@@ -127,6 +131,8 @@ static inline int limbo_vprintf(const char *tag, const char *format, va_list ap)
 #endif
 
 #endif //end DEBUG_OUTPUT
+
+#endif /* !__ASSEMBLER__ */
 
 #endif	/* _LIMBO_LOGUTILS_H */
 

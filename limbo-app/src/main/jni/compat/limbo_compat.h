@@ -1,6 +1,9 @@
 #ifndef LIMBO_COMPAT_H
 #define LIMBO_COMPAT_H
 
+/* 会被 QEMU 的 -include 带进 .S 汇编；汇编预处理器不能解析 C 头。 */
+#if !defined(__ASSEMBLER__)
+
 #include <jni.h>
 #include <pthread.h>
 #include <sys/types.h>
@@ -63,5 +66,7 @@ ssize_t copy_file_range(int fd_in, loff_t *off_in, int fd_out, loff_t *off_out,
 #if !defined(__ANDROID_API__) || __ANDROID_API__ < 29
 int timespec_get(struct timespec *ts, int base);
 #endif
+
+#endif /* !__ASSEMBLER__ */
 
 #endif

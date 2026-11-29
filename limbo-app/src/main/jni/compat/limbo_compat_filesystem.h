@@ -1,6 +1,9 @@
 #ifndef LIMBO_COMPAT_FILESYSTEM_H
 #define LIMBO_COMPAT_FILESYSTEM_H
 
+/* 会被 QEMU 的 -include 带进 .S 汇编；汇编预处理器不能解析 C 头。 */
+#if !defined(__ASSEMBLER__)
+
 #include <stdio.h>
 #include <sys/stat.h>
 
@@ -30,5 +33,7 @@ int android_mkstemp(char *template); // <-- 新增声明
 #ifdef __cplusplus
 }
 #endif
+
+#endif /* !__ASSEMBLER__ */
 
 #endif // LIMBO_COMPAT_FILESYSTEM_H

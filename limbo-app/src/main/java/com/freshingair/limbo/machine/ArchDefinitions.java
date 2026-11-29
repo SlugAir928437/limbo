@@ -303,6 +303,12 @@ public class ArchDefinitions {
                         values.add(label);
                     }
                     break;
+                case "Henge":
+                    // 同架构用户态翻译器：只有 arm64 客户机才能用（宿主即 ARM64）。
+                    if (Config.enableHenge && arch == Config.Arch.arm64) {
+                        values.add(label);
+                    }
+                    break;
                 default:
                     break;
             }
@@ -329,6 +335,9 @@ public class ArchDefinitions {
         }
         if (Machine.ACCEL_GZVM.equals(mode)) {
             return "Gzvm";
+        }
+        if (Machine.ACCEL_HENGE.equals(mode)) {
+            return "Henge";
         }
         return "TCG";
     }

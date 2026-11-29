@@ -35,6 +35,7 @@ public class Machine extends Observable {
     public static final String ACCEL_KVM = "kvm";
     public static final String ACCEL_GUNYAH = "gunyah";
     public static final String ACCEL_GZVM = "gzvm";
+    public static final String ACCEL_HENGE = "henge";
 
     // USB controller selection (Advanced section). "None" adds no USB controller
     // to the QEMU command line, which is the legacy behavior.

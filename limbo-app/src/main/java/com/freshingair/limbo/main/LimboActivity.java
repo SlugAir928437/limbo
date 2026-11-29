@@ -1083,6 +1083,8 @@ public class LimboActivity extends AppCompatActivity implements
             return getString(R.string.accel_gunyah);
         if (Machine.ACCEL_GZVM.equals(mode))
             return getString(R.string.accel_gzvm);
+        if (Machine.ACCEL_HENGE.equals(mode))
+            return getString(R.string.accel_henge);
         return getString(R.string.accel_tcg);
     }
 

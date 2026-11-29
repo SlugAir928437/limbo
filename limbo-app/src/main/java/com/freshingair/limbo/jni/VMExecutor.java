@@ -1139,6 +1139,8 @@ public class VMExecutor extends MachineExecutor {
                 paramsList.add("gunyah");
             } else if (Machine.ACCEL_GZVM.equals(accelMode)) {
                 paramsList.add("gzvm");
+            } else if (Machine.ACCEL_HENGE.equals(accelMode)) {
+                paramsList.add("henge");
             } else {
                 paramsList.add(getMachine().getEnableMTTCG() != 0
                         ? "tcg,thread=multi"

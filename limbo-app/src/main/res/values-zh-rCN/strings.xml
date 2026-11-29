@@ -330,6 +330,7 @@
     <string name="accel_kvm">KVM</string>
     <string name="accel_gunyah">Gunyah</string>
     <string name="accel_gzvm">Gzvm</string>
+    <string name="accel_henge">Henge</string>
     <string name="root_vm_no_su">未检测到 su。</string>
     <string name="root_vm_start_failed">以 root 进程启动虚拟机失败</string>
     <string name="root_vm_already_running">虚拟机已在 root 进程中运行</string>

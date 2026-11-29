@@ -332,6 +332,7 @@
     <string name="accel_kvm">KVM</string>
     <string name="accel_gunyah">Gunyah</string>
     <string name="accel_gzvm">Gzvm</string>
+    <string name="accel_henge">Henge</string>
     <string name="root_vm_no_su">su not available. Gunyah/Gzvm acceleration requires a rooted device: the VM must run in a root process.</string>
     <string name="root_vm_start_failed">Failed to start the VM in a root process</string>
     <string name="root_vm_already_running">The VM is already running in a root process</string>

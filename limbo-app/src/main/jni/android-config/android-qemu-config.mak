@@ -67,6 +67,15 @@ else ifeq ($(APP_ABI), x86_64)
     QEMU_HOST_CPU = x86_64
 endif
 
+# henge 加速器：同架构（ARM64 宿主执行 ARM64 客户机）的用户态直通翻译器，
+# meson 只在 host_os=linux 且 host_arch=aarch64 时允许打开。非 aarch64
+# 客户机目标（x86/x86_64/arm/ia64）不传该开关，否则 configure 会直接报错。
+ifeq ($(QEMU_HOST_CPU), aarch64)
+    HENGE_CONFIGURE_FLAG = --enable-henge
+else
+    HENGE_CONFIGURE_FLAG =
+endif
+
 config:
 	echo TOOLCHAIN DIR: $(TOOLCHAIN_DIR)
 	echo NDK ROOT: $(NDK_ROOT)
@@ -93,6 +102,7 @@ PKG_CONFIG="$(PKG_CONFIG)" PKG_CONFIG_PATH="$(PKG_CONFIG_PATH)" PKG_CONFIG_LIBDI
 	--cross-prefix=$(TARGET_PREFIX) \
 	--target-list=$(QEMU_TARGET_LIST) \
 	--cpu=$(QEMU_HOST_CPU) \
+	$(HENGE_CONFIGURE_FLAG) \
 	$(PIXMAN) \
 	--enable-fdt \
 	--enable-vnc --disable-vnc-jpeg --disable-vnc-sasl \

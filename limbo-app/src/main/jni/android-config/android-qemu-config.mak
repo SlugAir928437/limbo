@@ -68,13 +68,16 @@ else ifeq ($(APP_ABI), x86_64)
 endif
 
 # henge 加速器：同架构（ARM64 宿主执行 ARM64 客户机）的用户态直通翻译器，
-# meson 只在 host_os=linux 且 host_arch=aarch64 时允许打开。非 aarch64
-# 客户机目标（x86/x86_64/arm/ia64）不传该开关，否则 configure 会直接报错。
-ifeq ($(QEMU_HOST_CPU), aarch64)
-    HENGE_CONFIGURE_FLAG = --enable-henge
-else
-    HENGE_CONFIGURE_FLAG =
-endif
+# meson 只在 host_os=linux 且 host_arch=aarch64 时允许打开。
+#
+# 开关在 config 目标里按运行期条件决定，而不是解析期写死：
+#   1. 客户机目标是 aarch64-softmmu —— QEMU_HOST_CPU 只反映设备 ABI，ia64 客户机
+#      在 arm64 设备上同样是 aarch64，不能拿它判断；
+#   2. 当前 QEMU 源码树真的带 henge —— ia64-softmmu 走的是独立的 IA-64 fork，
+#      没有 meson_options.txt 里的 henge 选项，传 --enable-henge 会直接
+#      "unknown option" 失败。
+# 用运行期检测还有另一个原因：解析本文件时 qemu/ 可能还没被 fetch-qemu 拉下来，
+# 那时按目录探测会把官方树误判成“没有 henge”。
 
 config:
 	echo TOOLCHAIN DIR: $(TOOLCHAIN_DIR)
@@ -95,6 +98,10 @@ config:
 		'Cflags: -I$${includedir}' \
 		> "$(NDK_PROJECT_PATH)/obj/local/$(APP_ABI)/pkgconfig/sdl2.pc"
 	cd ./qemu ; chmod +x ./configure ; \
+	HENGE_FLAG=$$( if [ "$(QEMU_HOST_CPU)" = "aarch64" ] && \
+		echo ",$(QEMU_TARGET_LIST)," | grep -q ",aarch64-softmmu," && \
+		grep -q "option('henge'" ./meson_options.txt 2>/dev/null; then \
+		echo --enable-henge; fi ) ; \
 PKG_CONFIG="$(PKG_CONFIG)" PKG_CONFIG_PATH="$(PKG_CONFIG_PATH)" PKG_CONFIG_LIBDIR="$(PKG_CONFIG_PATH)" ./configure \
 	--cc=$(CC) \
 	--cxx=$(CXX) \
@@ -102,7 +109,7 @@ PKG_CONFIG="$(PKG_CONFIG)" PKG_CONFIG_PATH="$(PKG_CONFIG_PATH)" PKG_CONFIG_LIBDI
 	--cross-prefix=$(TARGET_PREFIX) \
 	--target-list=$(QEMU_TARGET_LIST) \
 	--cpu=$(QEMU_HOST_CPU) \
-	$(HENGE_CONFIGURE_FLAG) \
+	$$HENGE_FLAG \
 	$(PIXMAN) \
 	--enable-fdt \
 	--enable-vnc --disable-vnc-jpeg --disable-vnc-sasl \

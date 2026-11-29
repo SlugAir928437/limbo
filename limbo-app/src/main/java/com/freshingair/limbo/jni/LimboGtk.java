@@ -82,6 +82,12 @@ public class LimboGtk {
             }
 
             Os.setenv("XDG_CONFIG_HOME", configDir.getAbsolutePath(), true);
+
+            // QEMU 画面和 window 背景都是黑色，上面的 CSS 又把文字固定成白色；
+            // 系统处于浅色模式时 GTK 用 Adwaita 浅色主题，菜单栏背景是浅色，
+            // 白字在常态下看不见、只有悬停高亮时才能看清。这里强制深色变体，
+            // 让菜单栏等控件统一使用深色背景，文字任何状态都可见。
+            Os.setenv("GTK_THEME", "Adwaita:dark", true);
         } catch (Throwable t) {
             Log.w(TAG, "Failed to install GTK black theme: " + t.getMessage());
         }

@@ -1,0 +1,6 @@
+{
+  "Default": "",
+  "CDROM": "-boot d",
+  "Hard Disk": "-boot c",
+  "Floppy": "-boot a"
+}

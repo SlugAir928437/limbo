@@ -1,0 +1,6 @@
+{
+  "None": "",
+  "ich9-usb-ehci1": "-device ich9-usb-ehci1",
+  "piix3-usb-uhci": "-device piix3-usb-uhci",
+  "usb-kbd": "-usb -device usb-kbd"
+}

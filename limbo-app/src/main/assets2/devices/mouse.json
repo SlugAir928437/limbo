@@ -1,0 +1,7 @@
+{
+  "ps2": "",
+  "usb-mouse": "-usb -device usb-mouse",
+  "usb-tablet": "-usb -device usb-tablet",
+  "virtio-tablet-pci": "-device virtio-tablet-pci -device virtio-keyboard-pci",
+  "virtio-multitouch-pci": "-device virtio-multitouch-pci -device virtio-keyboard-pci"
+}

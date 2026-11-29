@@ -1,0 +1,8 @@
+{
+  "none": "",
+  "std": "-vga std",
+  "ati": "-vga ati",
+  "qxl": "-vga qxl",
+  "virtio-gpu-pci": "-vga none -device virtio-gpu-pci",
+  "virtio-gpu-gl-pci": "-vga none -device virtio-gpu-gl-pci"
+}

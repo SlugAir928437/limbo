@@ -1,0 +1,9 @@
+{
+  "itanium-vpc": "-M itanium-vpc",
+  "ia64-vpc": "-M ia64-vpc",
+  "itanium2-vpc": "-M itanium2-vpc",
+  "hp-i2000": "-M hp-i2000",
+  "hp-zx2000": "-M hp-zx2000",
+  "hp-zx6000": "-M hp-zx6000",
+  "none": "-M none"
+}

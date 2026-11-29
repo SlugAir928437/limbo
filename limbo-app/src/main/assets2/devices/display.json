@@ -1,0 +1,7 @@
+{
+  "VNC": "-vnc",
+  "SPICE": "-display none",
+  "SDL": "-display sdl,show-cursor=on",
+  "GTK": "-display gtk",
+  "AGL": "-display agl"
+}

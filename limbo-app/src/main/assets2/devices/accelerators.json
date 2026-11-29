@@ -1,0 +1,7 @@
+{
+  "TCG": "-accel tcg",
+  "KVM": "-accel kvm",
+  "Gunyah": "-accel gunyah",
+  "Gzvm": "-accel gzvm",
+  "Henge": "-accel henge"
+}

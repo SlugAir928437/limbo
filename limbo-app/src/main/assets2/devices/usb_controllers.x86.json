@@ -1,0 +1,7 @@
+{
+  "None": "",
+  "qemu-xhci": "-device qemu-xhci",
+  "nec-usb-xhci": "-device nec-usb-xhci",
+  "ich9-usb-ehci1": "-device ich9-usb-ehci1",
+  "piix3-usb-uhci": "-device piix3-usb-uhci"
+}

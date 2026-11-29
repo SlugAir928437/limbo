@@ -1,0 +1,18 @@
+{
+  "Default": "-net nic",
+  "e1000": "-net nic,model=e1000",
+  "pcnet": "-net nic,model=pcnet",
+  "rtl8139": "-net nic,model=rtl8139",
+  "ne2k_pci": "-net nic,model=ne2k_pci",
+  "i82551": "-net nic,model=i82551",
+  "i82557b": "-net nic,model=i82557b",
+  "i82559er": "-net nic,model=i82559er",
+  "virtio": "-net nic,model=virtio",
+  "virtio-net-pci": "-net nic,model=virtio-net-pci",
+  "smc91c111": "-net nic,model=smc91c111",
+  "xgmac": "-net nic,model=xgmac",
+  "lan9118": "-net nic,model=lan9118",
+  "cadence_gem": "-net nic,model=cadence_gem",
+  "allwinner-emac": "-net nic,model=allwinner-emac",
+  "mv88w8618": "-net nic,model=mv88w8618"
+}

@@ -1,0 +1,13 @@
+{
+  "none": "",
+  "AC97": "-device ac97",
+  "ES1370": "-device es1370",
+  "hda-duplex": "-device hda-duplex",
+  "hda-micro": "-device hda-micro",
+  "hda-output": "-device hda-output",
+  "ich9-intel-hda": "-device ich9-intel-hda",
+  "intel-hda": "-device intel-hda",
+  "usb-audio": "-device usb-audio",
+  "virtio-sound-device": "-device virtio-sound-device",
+  "virtio-sound-pci": "-device virtio-sound"
+}

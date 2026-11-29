@@ -1,8 +1,0 @@
-itanium
-itanium2
-merced
-mckinley
-deerfield
-madison
-montecito
-montvale

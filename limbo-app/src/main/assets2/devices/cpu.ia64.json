@@ -1,0 +1,12 @@
+{
+  "Default": "",
+  "itanium": "-cpu itanium",
+  "itanium2": "-cpu itanium2",
+  "merced": "-cpu merced",
+  "mckinley": "-cpu mckinley",
+  "deerfield": "-cpu deerfield",
+  "madison": "-cpu madison",
+  "montecito": "-cpu montecito",
+  "montvale": "-cpu montvale",
+  "host": "-cpu host"
+}

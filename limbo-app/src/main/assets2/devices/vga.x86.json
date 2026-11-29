@@ -1,0 +1,9 @@
+{
+  "std": "-vga std",
+  "ati": "-device vga-ati",
+  "qxl": "-vga qxl",
+  "cirrus": "-vga cirrus",
+  "vmware": "-vga vmware",
+  "virtio-gpu-pci": "-vga none -device virtio-gpu-pci",
+  "virtio-gpu-gl-pci": "-vga none -device virtio-gpu-gl-pci"
+}

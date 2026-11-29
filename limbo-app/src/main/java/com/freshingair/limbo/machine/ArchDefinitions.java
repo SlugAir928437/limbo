@@ -21,8 +21,6 @@ package com.freshingair.limbo.machine;
 import android.content.Context;
 import android.os.Build;
 
-import com.freshingair.limbo.R;
-import com.freshingair.limbo.install.Installer;
 import com.freshingair.limbo.main.BuildFeatures;
 import com.freshingair.limbo.main.Config;
 import com.freshingair.limbo.main.LimboApplication;
@@ -30,42 +28,23 @@ import com.freshingair.limbo.main.LimboApplication;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
-import java.util.Arrays;
+import java.util.Locale;
 
 /**
- * A simple utility class to retrieved often long architecture attribute lists
+ * A simple utility class to retrieved often long architecture attribute lists.
+ *
+ * <p>可选设备列表本身（名称 → QEMU 参数片段）存放在 APK 的 assets/devices/*.json 中，
+ * 由 {@link DeviceOptions} 读取；这里只负责按当前架构与构建特性过滤出可用的选项名。
  */
 public class ArchDefinitions {
     private static String TAG = "ArchDefinitions";
 
     public static ArrayList<String> getSoundcards(Context context) {
-        return new ArrayList<>(Arrays.asList(Installer.getAttrs(context, R.raw.common_soundcards)));
+        return DeviceOptions.names(context, DeviceOptions.FILE_SOUNDCARDS);
     }
 
     public static ArrayList<String> getNetworkDevices(Context context) {
-        ArrayList<String> commonNetworkCards = new ArrayList<>(Arrays.asList(Installer.getAttrs(context, R.raw.common_nic_cards)));
-
-        ArrayList<String> networkCards = new ArrayList<>();
-        switch (LimboApplication.arch) {
-            case x86:
-            case x86_64:
-                networkCards.add("Default");
-                networkCards.addAll(commonNetworkCards);
-                break;
-            case arm:
-            case arm64:
-                networkCards.add("Default");
-                networkCards.addAll(commonNetworkCards);
-                networkCards.addAll(Arrays.asList(Installer.getAttrs(context, R.raw.arm_nic_cards)));
-                break;
-            case ia64:
-            case ia64w:
-                networkCards.add("Default");
-                //networkCards.addAll(commonNetworkCards);
-                networkCards.addAll(Arrays.asList(Installer.getAttrs(context, R.raw.ia64_nic_cards)));
-                break;
-        }
-        return networkCards;
+        return DeviceOptions.names(context, DeviceOptions.nicFile());
     }
 
     /**
@@ -86,60 +65,17 @@ public class ArchDefinitions {
 
     public static ArrayList<String> getVGAValues(Context context) {
         ArrayList<String> vgaValues = new ArrayList<>();
-        // IA-64 客户机走 IA-64 QEMU fork，构建时跳过 VirGL/virtio-gpu 与 SPICE 两套
-        // 栈（见 jni/Makefile）：virtio-gpu-pci / virtio-gpu-gl-pci 与 qxl 都没有
-        // 编进 libqemu-system-ia64.so，因此这里不能再向下拉列表提供，否则选中后
-        // QEMU 会在启动时报 "unknown device" / "invalid vga type"。
-        boolean isIa64 = LimboApplication.arch == Config.Arch.ia64
-                || LimboApplication.arch == Config.Arch.ia64w;
-        if (LimboApplication.arch == Config.Arch.x86 || LimboApplication.arch == Config.Arch.x86_64
-                || LimboApplication.arch == Config.Arch.arm || LimboApplication.arch == Config.Arch.arm64
-                || isIa64) {
-            vgaValues.add("std");
-            // ATI VGA is available when libqemu-system-*.*.so was built with CONFIG_ATI_VGA;
-            // this is an experimental PCI vga option and may not be supported by every board
-            vgaValues.add("ati");
-            // QXL (qxl-vga) 只有 x86/x86_64 的 QEMU 编进去了：QEMU 的
-            // hw/i386/Kconfig 里 `imply QXL`，而 hw/arm 等其它 target 没有。
-            // 即使 ARM 构建启用了 SPICE（CONFIG_SPICE），也没有 qxl 设备，
-            // 选中后 QEMU 会直接报 "QXL VGA not available" 并退出。
-            if (isQxlAvailable() && BuildFeatures.spice()) {
-                vgaValues.add("qxl");
+        for (String value : DeviceOptions.names(context, DeviceOptions.vgaFile())) {
+            // QXL 需要 SPICE 支持；virtio-gpu-gl 需要 virglrenderer 与 GTK 后端。
+            if ("qxl".equals(value) && !(isQxlAvailable() && BuildFeatures.spice())) {
+                continue;
             }
-        }
-
-        if (isIa64) {
-            // NVIDIA Quadro2 Pro PCI VGA, provided by the merged experimental HP
-            // i2000/zx2000/zx6000 machines via '-vga quadro2'; experimental like
-            // ati.  hp-zx2000/hp-zx6000 default to the ATI Radeon RV100 instead.
-            vgaValues.add("quadro2");
-        }
-
-        if (LimboApplication.arch == Config.Arch.x86 || LimboApplication.arch == Config.Arch.x86_64) {
-            vgaValues.add("cirrus");
-            vgaValues.add("vmware");
-        }
-
-        if (LimboApplication.arch == Config.Arch.x86 || LimboApplication.arch == Config.Arch.x86_64
-                || LimboApplication.arch == Config.Arch.arm || LimboApplication.arch == Config.Arch.arm64) {
-            // VirtIO GPU: paravirtualized display, handed to QEMU as -device
-            // (not -vga). virtio-gpu-gl-pci additionally needs a
-            // libqemu-system-*.so built with CONFIG_VIRGL (virglrenderer +
-            // OpenGL); when that is missing QEMU rejects the device at start.
-            // Only x86/x86_64 and arm/arm64 build those (the IA-64 build skips
-            // the whole VirGL/virtio-gpu stack, see jni/Makefile).
-            vgaValues.add("virtio-gpu-pci");
-            // GL 变体需要 virglrenderer + gtk4android 提供的 epoxy
-            if (BuildFeatures.virgl() && BuildFeatures.gtk()) {
-                vgaValues.add("virtio-gpu-gl-pci");
+            if ("virtio-gpu-gl-pci".equals(value)
+                    && !(BuildFeatures.virgl() && BuildFeatures.gtk())) {
+                continue;
             }
+            vgaValues.add(value);
         }
-
-        //XXX: some archs don't support vga on QEMU like SPARC64
-        vgaValues.add("nographic");
-
-        //TODO: Add XEN???
-        // "xenfb"
         return vgaValues;
     }
 
@@ -219,82 +155,42 @@ public class ArchDefinitions {
     }
 
     public static ArrayList<String> getKeyboardValues(Context context) {
-        ArrayList<String> arrList = new ArrayList<>();
-        arrList.add("en-us");
-        return arrList;
+        return DeviceOptions.names(context, DeviceOptions.FILE_KEYBOARD);
     }
 
     public static ArrayList<String> getMouseValues(Context context) {
-        ArrayList<String> arrList = new ArrayList<>();
         // 在 i8042=off (disableI8042==1) 的情况下不提供 ps2 鼠标选项
         boolean i8042Off = false;
         Machine machine = MachineController.getInstance().getMachine();
         if (machine != null) {
             i8042Off = machine.getDisableI8042() == 1;
         }
-        if (!i8042Off && LimboApplication.arch != Config.Arch.ia64
-                && LimboApplication.arch != Config.Arch.ia64w) {
-            arrList.add("ps2");
+        boolean noPs2 = i8042Off
+                || LimboApplication.arch == Config.Arch.ia64
+                || LimboApplication.arch == Config.Arch.ia64w;
+
+        ArrayList<String> arrList = new ArrayList<>();
+        for (String value : DeviceOptions.names(context, DeviceOptions.FILE_MOUSE)) {
+            if ("ps2".equals(value) && noPs2) {
+                continue;
+            }
+            arrList.add(value);
         }
-        arrList.add("usb-mouse");
-        arrList.add("usb-tablet" + " " + context.getString(R.string.fixesMouseParen));
-        // VirtIO input: absolute coordinate tablet. The launcher pairs it with a
-        // virtio-keyboard-pci so the guest also gets a keyboard (see
-        // VMExecutor#addUIOptions). Both devices need a libqemu-system-*.so
-        // built with CONFIG_VIRTIO_INPUT / CONFIG_VIRTIO_PCI.
-        arrList.add("virtio-tablet-pci");
-        // VirtIO input: multi-touch touchscreen (INPUT_PROP_DIRECT + ABS_MT_*).
-        // 必须使用带 PCI 传输的 -pci 名字：QEMU 的 "virtio-multitouch-device"
-        // 是没有传输层的设备，在 PCI 机器上会被静默挂到其它 virtio 代理内部
-        // 的总线，客户机（Debian/Windows）根本看不到该设备。
-        arrList.add("virtio-multitouch-pci");
         return arrList;
     }
 
     /**
      * USB controller models offered in the Advanced section of the machine
-     * editor.  The list is the set of QEMU USB host controllers actually
-     * compiled into the engine for the current architecture (verified against
-     * the shipped libqemu-system-*.so):
-     *
-     * <ul>
-     *   <li>x86 / x86_64 / arm / arm64: qemu-xhci, nec-usb-xhci, ich9-usb-ehci1
-     *       and piix3-usb-uhci.</li>
-     *   <li>ia64 / ia64w: the xHCI devices are not built into the IA-64 fork,
-     *       so only ich9-usb-ehci1 and piix3-usb-uhci are offered.  In
-     *       addition, the IA-64 fork needs a USB keyboard during text-mode
-     *       setup (PS/2 is not operational there), so "usb-kbd" is offered as
-     *       well.</li>
-     * </ul>
+     * editor.  The list is defined in assets/devices/usb_controllers.*.json and
+     * reflects the controllers actually compiled into the engine for the
+     * current architecture (the IA-64 fork lacks the xHCI devices and offers
+     * usb-kbd instead).
      *
      * "None" adds no USB controller to the QEMU command line, preserving the
      * pre-feature behavior.
      */
     public static ArrayList<String> getUsbControllerValues() {
-        ArrayList<String> arrList = new ArrayList<>();
-        arrList.add("None");
-
-        boolean isIa64 = LimboApplication.arch == Config.Arch.ia64
-                || LimboApplication.arch == Config.Arch.ia64w;
-
-        if (LimboApplication.arch == Config.Arch.x86 || LimboApplication.arch == Config.Arch.x86_64
-                || LimboApplication.arch == Config.Arch.arm || LimboApplication.arch == Config.Arch.arm64) {
-            // USB 3.0 xHCI controllers
-            arrList.add("qemu-xhci");
-            arrList.add("nec-usb-xhci");
-        }
-
-        // USB 2.0 EHCI (with its companion UHCI ports) and USB 1.1 UHCI
-        arrList.add("ich9-usb-ehci1");
-        arrList.add("piix3-usb-uhci");
-
-        if (isIa64) {
-            // IA-64: USB keyboard required by the XP/Server 2003 IA64 text-mode
-            // installer (see VMExecutor#addUIOptions)
-            arrList.add("usb-kbd");
-        }
-
-        return arrList;
+        return DeviceOptions.names(null, DeviceOptions.usbControllerFile());
     }
 
     /**
@@ -318,31 +214,46 @@ public class ArchDefinitions {
 
     public static ArrayList<String> getUIValues() {
         ArrayList<String> arrList = new ArrayList<>();
-        arrList.add("VNC");
-        // SPICE server output ("-spice" + qxl-vga): the guest display is
-        // exported over the SPICE protocol and rendered by an external SPICE
-        // client (remote-viewer / virt-viewer / an Android SPICE viewer).
-        // The QEMU engine must be built with CONFIG_SPICE; the IA-64 fork is
-        // configured with --disable-spice (see jni/Makefile), so the option is
-        // hidden there to avoid starting a VM with an unknown -spice option.
-        if (BuildFeatures.spice() && LimboApplication.arch != Config.Arch.ia64
-                && LimboApplication.arch != Config.Arch.ia64w)
-            arrList.add("SPICE");
-        if (Config.enable_SDL)
-            arrList.add("SDL");
-        // The GTK4 backend (gtk4android) is cross-compiled against API 31 and
-        // depends on AMotionEvent_fromJava/AKeyEvent_fromJava, which are only
-        // exported by libandroid.so on API 31+. On older devices loading the
-        // VM would crash with UnsatisfiedLinkError, so hide the option there.
-        if (BuildFeatures.gtk() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
-            arrList.add("GTK");
-        // AGL (Android Graphics Layer): the guest is rendered into a Surface
-        // owned by the app (QEMU "-display agl"), which is the only display the
-        // gunyah/gzvm accelerated VMs can use since those run in-process as
-        // root.  It requires a libqemu-system-*.so built with the AGL backend.
-        if (Config.enableAgl && (LimboApplication.arch == Config.Arch.arm
-                || LimboApplication.arch == Config.Arch.arm64))
-            arrList.add("AGL");
+        for (String ui : DeviceOptions.names(null, DeviceOptions.FILE_DISPLAY)) {
+            switch (ui) {
+                case "VNC":
+                    arrList.add(ui);
+                    break;
+                case "SPICE":
+                    // The QEMU engine must be built with CONFIG_SPICE; the IA-64
+                    // fork is configured with --disable-spice, so the option is
+                    // hidden there to avoid starting a VM with an unknown -spice.
+                    if (BuildFeatures.spice() && LimboApplication.arch != Config.Arch.ia64
+                            && LimboApplication.arch != Config.Arch.ia64w) {
+                        arrList.add(ui);
+                    }
+                    break;
+                case "SDL":
+                    if (Config.enable_SDL) {
+                        arrList.add(ui);
+                    }
+                    break;
+                case "GTK":
+                    // gtk4android is cross-compiled against API 31 and depends on
+                    // AMotionEvent_fromJava/AKeyEvent_fromJava, only exported by
+                    // libandroid.so on API 31+.
+                    if (BuildFeatures.gtk() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        arrList.add(ui);
+                    }
+                    break;
+                case "AGL":
+                    // AGL 由 QEMU "-display agl" 渲染到应用自己的 Surface，
+                    // 仅 ARM/ARM64 的引擎后端可用。
+                    if (Config.enableAgl && (LimboApplication.arch == Config.Arch.arm
+                            || LimboApplication.arch == Config.Arch.arm64)) {
+                        arrList.add(ui);
+                    }
+                    break;
+                default:
+                    arrList.add(ui);
+                    break;
+            }
+        }
         return arrList;
     }
 
@@ -354,58 +265,83 @@ public class ArchDefinitions {
     }
 
     public static ArrayList<String> getCpuValues(Context context) {
-        ArrayList<String> arrList = new ArrayList<>();
-        switch (LimboApplication.arch) {
-            case x86:
-            case x86_64:
-                arrList.add("Default");
-                arrList.addAll(Arrays.asList(Installer.getAttrs(context, R.raw.x86_cpu)));
-                break;
-            case arm:
-            case arm64:
-                arrList.add("Default");
-                arrList.addAll(Arrays.asList(Installer.getAttrs(context, R.raw.arm_cpu)));
-                break;
-            case ia64:
-            case ia64w:
-                arrList.add("Default");
-                // The list mirrors the CPU aliases the IA-64 fork advertises
-                // (target/ia64/cpu.c ia64_cpu_aliases): merced, mckinley,
-                // deerfield, madison, montecito, montvale, itanium, itanium2.
-                // The HP workstation models force their own CPU (see
-                // VMExecutor#addCpuBoardOptions), so the selection only applies
-                // to the VPC machines.
-                arrList.addAll(Arrays.asList(Installer.getAttrs(context, R.raw.ia64_cpu)));
-                break;
-        }
-
-        if (LimboApplication.arch == Config.Arch.x86 || LimboApplication.arch == Config.Arch.x86_64
-                || LimboApplication.arch == Config.Arch.arm || LimboApplication.arch == Config.Arch.arm64
-                || LimboApplication.arch == Config.Arch.ia64 || LimboApplication.arch == Config.Arch.ia64w)
-            arrList.add("host");
-        return arrList;
+        return DeviceOptions.names(context, DeviceOptions.cpuFile());
     }
 
     public static ArrayList<String> getMachineTypeValues(Context context) {
-        ArrayList<String> arrList = new ArrayList<>();
-        switch (LimboApplication.arch) {
-            case x86:
-            case x86_64:
-                arrList.add("Default");
-                arrList.addAll(Arrays.asList(Installer.getAttrs(context, R.raw.x86_machine_types)));
-                break;
-            case arm:
-            case arm64:
-                arrList.addAll(Arrays.asList(Installer.getAttrs(context, R.raw.arm_machine_types)));
-                break;
-            case ia64:
-            case ia64w:
-                // Virtual PC models (itanium-vpc / itanium2-vpc / ia64-vpc) plus
-                // the HP workstation models: hp-i2000, hp-zx2000 (added with the
-                // upstream zx2000 merge), hp-zx6000 and the "none" pseudo machine.
-                arrList.addAll(Arrays.asList(Installer.getAttrs(context, R.raw.ia64_machine_types)));
-                break;
+        return DeviceOptions.names(context, DeviceOptions.machineTypesFile());
+    }
+
+    /**
+     * 加速器选项（显示名 → QEMU 参数定义在 assets/devices/accelerators.json）。
+     * 是否提供 KVM / Gunyah / GZVM 仍由构建开关与客户机架构决定。
+     */
+    public static ArrayList<String> getAccelValues() {
+        Config.Arch arch = LimboApplication.arch;
+        boolean pciArch = arch == Config.Arch.x86 || arch == Config.Arch.x86_64
+                || arch == Config.Arch.arm || arch == Config.Arch.arm64;
+        boolean armArch = arch == Config.Arch.arm || arch == Config.Arch.arm64;
+
+        ArrayList<String> values = new ArrayList<>();
+        for (String label : DeviceOptions.names(null, DeviceOptions.FILE_ACCELERATORS)) {
+            switch (label) {
+                case "TCG":
+                    values.add(label);
+                    break;
+                case "KVM":
+                    if (Config.enableKVM && pciArch) {
+                        values.add(label);
+                    }
+                    break;
+                case "Gunyah":
+                    if (Config.enableGunyah && armArch) {
+                        values.add(label);
+                    }
+                    break;
+                case "Gzvm":
+                    if (Config.enableGZVM && armArch) {
+                        values.add(label);
+                    }
+                    break;
+                default:
+                    break;
+            }
         }
-        return arrList;
+        // JSON 缺失/损坏时至少保留 TCG，避免下拉框为空导致崩溃
+        if (values.isEmpty()) {
+            values.add("TCG");
+        }
+        return values;
+    }
+
+    /** JSON 中的加速器显示名转换为数据库里保存的 Machine.ACCEL_* 值。 */
+    public static String accelModeFor(String label) {
+        return label == null ? null : label.toLowerCase(Locale.US);
+    }
+
+    /** Machine.ACCEL_* 值转换为 assets/devices/accelerators.json 中的键。 */
+    public static String accelLabelFor(String mode) {
+        if (Machine.ACCEL_KVM.equals(mode)) {
+            return "KVM";
+        }
+        if (Machine.ACCEL_GUNYAH.equals(mode)) {
+            return "Gunyah";
+        }
+        if (Machine.ACCEL_GZVM.equals(mode)) {
+            return "Gzvm";
+        }
+        return "TCG";
+    }
+
+    /** 启动设备选项（Floppy 仅在构建启用了模拟软驱时提供）。 */
+    public static ArrayList<String> getBootDeviceValues(Context context) {
+        ArrayList<String> values = new ArrayList<>();
+        for (String device : DeviceOptions.names(context, DeviceOptions.FILE_BOOT_DEVICES)) {
+            if ("Floppy".equals(device) && !Config.enableEmulatedFloppy) {
+                continue;
+            }
+            values.add(device);
+        }
+        return values;
     }
 }

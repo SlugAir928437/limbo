@@ -174,6 +174,34 @@ public class LimboActivity extends AppCompatActivity implements
         }
     }
 
+    // AlertDialogs are separate windows that are not closed automatically when
+    // the activity is destroyed (e.g. the system reclaims a background activity),
+    // which produces "Activity has leaked window ...". Track them so they can be
+    // dismissed in onDestroy().
+    private final List<AlertDialog> activeDialogs = new ArrayList<>();
+
+    /**
+     * Shows the dialog and registers it for lifecycle cleanup.
+     *
+     * @return false when the activity is already finishing/destroyed, in which
+     * case the dialog was not shown.
+     */
+    private boolean showLifecycleDialog(AlertDialog dialog) {
+        if (isFinishing() || isDestroyed())
+            return false;
+        activeDialogs.add(dialog);
+        dialog.show();
+        return true;
+    }
+
+    private void dismissActiveDialogs() {
+        if (activeDialogs.isEmpty())
+            return;
+        for (AlertDialog dialog : new ArrayList<>(activeDialogs))
+            dialog.dismiss();
+        activeDialogs.clear();
+    }
+
     @Override
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -1023,25 +1051,10 @@ public class LimboActivity extends AppCompatActivity implements
      * run on aarch64 hosts).
      */
     private void populateAccelOptions() {
-        Config.Arch arch = LimboApplication.arch;
         accelValues.clear();
-        List<String> labels = new ArrayList<>();
-        labels.add(getString(R.string.accel_tcg));
-        accelValues.add(Machine.ACCEL_TCG);
-        boolean pciArch = arch == Config.Arch.x86 || arch == Config.Arch.x86_64
-                || arch == Config.Arch.arm || arch == Config.Arch.arm64;
-        boolean armArch = arch == Config.Arch.arm || arch == Config.Arch.arm64;
-        if (Config.enableKVM && pciArch) {
-            labels.add(getString(R.string.accel_kvm));
-            accelValues.add(Machine.ACCEL_KVM);
-        }
-        if (Config.enableGunyah && armArch) {
-            labels.add(getString(R.string.accel_gunyah));
-            accelValues.add(Machine.ACCEL_GUNYAH);
-        }
-        if (Config.enableGZVM && armArch) {
-            labels.add(getString(R.string.accel_gzvm));
-            accelValues.add(Machine.ACCEL_GZVM);
+        List<String> labels = ArchDefinitions.getAccelValues();
+        for (String label : labels) {
+            accelValues.add(ArchDefinitions.accelModeFor(label));
         }
         uiState.setAccelOptions(labels);
         String mode = getMachine() != null ? getMachine().getAccelMode() : Machine.ACCEL_TCG;
@@ -1099,12 +1112,7 @@ public class LimboActivity extends AppCompatActivity implements
     }
 
     private void populateBootDevices() {
-        ArrayList<String> bootDevicesList = new ArrayList<>();
-        bootDevicesList.add("Default");
-        bootDevicesList.add("CDROM");
-        bootDevicesList.add("Hard Disk");
-        if (Config.enableEmulatedFloppy)
-            bootDevicesList.add("Floppy");
+        ArrayList<String> bootDevicesList = ArchDefinitions.getBootDeviceValues(this);
         uiState.setBootOptions(bootDevicesList);
         uiState.setBootSel(0);
     }
@@ -1131,15 +1139,18 @@ public class LimboActivity extends AppCompatActivity implements
     }
 
     private void populateMouse() {
-        ArrayList<String> arrList = ArchDefinitions.getMouseValues(this);
+        ArrayList<String> arrList = new ArrayList<>();
+        String fixesParen = getString(R.string.fixesMouseParen);
+        for (String mouse : ArchDefinitions.getMouseValues(this)) {
+            // usb-tablet 后面附带本地化提示，JSON 里仍然是纯设备名
+            arrList.add("usb-tablet".equals(mouse) ? mouse + " " + fixesParen : mouse);
+        }
         uiState.setMouseOptions(arrList);
         uiState.setMouseSel(0);
     }
 
     private void populateSoundcardConfig() {
-        ArrayList<String> soundCards = new ArrayList<>();
-        soundCards.add("None");
-        soundCards.addAll(ArchDefinitions.getSoundcards(this));
+        ArrayList<String> soundCards = ArchDefinitions.getSoundcards(this);
         uiState.setSoundOptions(soundCards);
         uiState.setSoundSel(0);
     }
@@ -1790,7 +1801,14 @@ public class LimboActivity extends AppCompatActivity implements
         alertDialog.setCanceledOnTouchOutside(false);
         alertDialog.setButton(DialogInterface.BUTTON_POSITIVE, getString(R.string.Create),(DialogInterface.OnClickListener) null);
 
-        alertDialog.show();
+        alertDialog.setOnDismissListener(dialog -> {
+            activeDialogs.remove(dialog);
+            InputMethodManager imm = (InputMethodManager) activity.getSystemService(Context.INPUT_METHOD_SERVICE);
+            imm.hideSoftInputFromWindow(vmNameTextView.getWindowToken(), 0);
+        });
+
+        if (!showLifecycleDialog(alertDialog))
+            return;
 
         Button button = alertDialog.getButton(AlertDialog.BUTTON_POSITIVE);
         button.setOnClickListener(v -> {
@@ -1800,10 +1818,6 @@ public class LimboActivity extends AppCompatActivity implements
                 createMachine(vmNameTextView.getText().toString());
                 alertDialog.dismiss();
             }
-        });
-        alertDialog.setOnDismissListener(dialog -> {
-            InputMethodManager imm = (InputMethodManager) activity.getSystemService(Context.INPUT_METHOD_SERVICE);
-            imm.hideSoftInputFromWindow(vmNameTextView.getWindowToken(), 0);
         });
     }
 
@@ -1861,7 +1875,10 @@ public class LimboActivity extends AppCompatActivity implements
         alertDialog.setButton(DialogInterface.BUTTON_POSITIVE, getString(R.string.Create),(DialogInterface.OnClickListener) null);
         alertDialog.setButton(DialogInterface.BUTTON_NEGATIVE, getString(R.string.ChangeDirectory),(DialogInterface.OnClickListener) null);
 
-        alertDialog.show();
+        alertDialog.setOnDismissListener(dialog -> activeDialogs.remove(dialog));
+
+        if (!showLifecycleDialog(alertDialog))
+            return;
 
         Button positiveButton = alertDialog.getButton(AlertDialog.BUTTON_POSITIVE);
         positiveButton.setOnClickListener(v -> {
@@ -2097,6 +2114,9 @@ public class LimboActivity extends AppCompatActivity implements
 
     @Override
     public void onDestroy() {
+        // Dismiss the dialogs before the activity window goes away, otherwise
+        // "Activity has leaked window" is reported on destroy.
+        dismissActiveDialogs();
         MachineController.getInstance().removeOnStatusChangeListener(this);
         // MachineController is a process-wide singleton. Its listener sets have to
         // be emptied here, otherwise the destroyed activity (and the whole view

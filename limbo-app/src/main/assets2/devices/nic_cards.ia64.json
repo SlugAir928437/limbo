@@ -1,0 +1,10 @@
+{
+  "Default": "-net nic",
+  "e1000": "-net nic,model=e1000",
+  "e1000-82543gc": "-net nic,model=e1000-82543gc",
+  "e1000-82544gc": "-net nic,model=e1000-82544gc",
+  "e1000-82545em": "-net nic,model=e1000-82545em",
+  "ne2k_isa": "-net nic,model=ne2k_isa",
+  "usb-net": "-net nic,model=usb-net",
+  "virtio-net-pci": "-net nic,model=virtio-net-pci"
+}

@@ -35,6 +35,7 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.freshingair.limbo.R;
 import com.freshingair.limbo.files.FileUtils;
 import com.freshingair.limbo.machine.ArchDefinitions;
+import com.freshingair.limbo.machine.DeviceOptions;
 import com.freshingair.limbo.machine.Machine;
 import com.freshingair.limbo.machine.MachineAction;
 import com.freshingair.limbo.machine.MachineController;
@@ -581,18 +582,36 @@ public class VMExecutor extends MachineExecutor {
         ArrayList<String> paramsList = new ArrayList<>(PREPARE_PARAMS_CAP);
         paramsList.add(getQemuLibrary());
         addUIOptions(context, paramsList);
-        addCpuBoardOptions(paramsList);
+        addCpuBoardOptions(context, paramsList);
         addDrives(paramsList);
-        addBootOptions(paramsList);
+        addBootOptions(context, paramsList);
         addBIOSOption(paramsList);
-        addGraphicsOptions(paramsList);
-        addAudioOptions(paramsList);
-        addNetworkOptions(paramsList);
+        addGraphicsOptions(context, paramsList);
+        addAudioOptions(context, paramsList);
+        addNetworkOptions(context, paramsList);
         addGenericOptions(context, paramsList);
         addStateOptions(paramsList);
         addAdvancedOptions(paramsList);
-        addAccelerationOptions(paramsList);
+        addAccelerationOptions(context, paramsList);
         return paramsList.toArray(new String[0]);
+    }
+
+    /**
+     * 把 JSON 里配置好的 QEMU 参数片段按空格拆开后追加到参数列表。
+     */
+    private static void addArgs(ArrayList<String> paramsList, String args) {
+        if (args == null) {
+            return;
+        }
+        String trimmed = args.trim();
+        if (trimmed.isEmpty()) {
+            return;
+        }
+        for (String token : trimmed.split("\\s+")) {
+            if (!token.isEmpty()) {
+                paramsList.add(token);
+            }
+        }
     }
 
     /**
@@ -612,6 +631,14 @@ public class VMExecutor extends MachineExecutor {
     }
 
     /**
+     * 读取显示后端的参数片段；JSON 缺失时退回内置值，避免拼接出 "null"。
+     */
+    private static String displayArg(Context context, String key, String fallback) {
+        String args = DeviceOptions.argsFor(context, DeviceOptions.FILE_DISPLAY, key);
+        return args != null ? args : fallback;
+    }
+
+    /**
      * 添加 UI 相关选项：VNC、monitor/serial/parallel 控制台、显示后端、键盘、鼠标。
      */
     private void addUIOptions(Context context, ArrayList<String> paramsList) {
@@ -620,7 +647,7 @@ public class VMExecutor extends MachineExecutor {
         boolean agl = "AGL".equals(ui);
         boolean spice = "SPICE".equals(ui);
         if (MachineController.getInstance().isVNCEnabled() && !gtk) {
-            paramsList.add("-vnc");
+            addArgs(paramsList, displayArg(context, "VNC", "-vnc"));
             String vncParam = "";
             if (LimboSettingsManager.getVNCEnablePassword(context)) {
                 //TODO: Allow connections from External Use with x509 auth and TLS for encryption
@@ -665,8 +692,7 @@ public class VMExecutor extends MachineExecutor {
             // 还要看 BuildFeatures.virgl()。
             String vga = getMachine().getVga();
             boolean glGpu = vga != null && vga.startsWith("virtio-gpu-gl");
-            paramsList.add("-display");
-            paramsList.add("none");
+            addArgs(paramsList, displayArg(context, "SPICE", "-display none"));
             addSpiceOptions(context, paramsList, glGpu && BuildFeatures.virgl());
             // 没有本地窗口，monitor/serial/parallel 通过 TCP 暴露给 nc 模块
             addConsoleTcpOptions(context, paramsList);
@@ -675,7 +701,6 @@ public class VMExecutor extends MachineExecutor {
             if (!gtk) {
                 addConsoleTcpOptions(context, paramsList);
             }
-            paramsList.add("-display");
             if (gtk) {
                 // GTK4 Android 后端（由 activity 侧的 LimboGtk 初始化）。
                 // 默认全屏铺满整个屏幕，并按等比缩放铺满可用区域（zoom-to-fit）。
@@ -683,8 +708,8 @@ public class VMExecutor extends MachineExecutor {
                 // GTK 才会在窗口内显示 QEMU 自带的菜单栏。
                 String fullScreen = LimboSettingsManager.getGtkShowMenubar(context)
                         ? "off" : "on";
-                paramsList.add("gtk" + getDisplayGLOption()
-                        + ",full-screen=" + fullScreen + ",zoom-to-fit=on");
+                addArgs(paramsList, displayArg(context, "GTK", "-display gtk")
+                        + getDisplayGLOption() + ",full-screen=" + fullScreen + ",zoom-to-fit=on");
                 // GTK 分支不走 addConsoleTcpOptions，这里单独补 debug 串口日志。
                 addDebugSerialLog(context, paramsList);
             } else if (agl) {
@@ -693,7 +718,7 @@ public class VMExecutor extends MachineExecutor {
                 // touch/keyboard events go through nativeAglPointer/Scroll/Key.
                 // The backend enables OpenGL itself (agl_display_early_init()),
                 // so it must not get the ,gl=on option here.
-                paramsList.add("agl");
+                addArgs(paramsList, displayArg(context, "AGL", "-display agl"));
             } else {
                 // SDL 后端必须加 show-cursor=on：客户机装上真正的 GPU/KMS 驱动后，
                 // 合成器改用 DRM 硬件光标平面，不再把光标画进帧缓冲，
@@ -718,44 +743,24 @@ public class VMExecutor extends MachineExecutor {
                 // （logcat 里 libvirglrenderer.so 的 pc=0 SIGSEGV，栈为
                 // virgl_renderer_init -> vrend_renderer_init ->
                 // vrend_build_format_list_common -> vrend_add_formats）。
-                paramsList.add("sdl" + getSDLDisplayGLOption() + ",show-cursor=on");
+                addArgs(paramsList, displayArg(context, "SDL", "-display sdl,show-cursor=on")
+                        + getSDLDisplayGLOption());
             }
         }
 
         if (getMachine().getKeyboard() != null) {
-            paramsList.add("-k");
-            paramsList.add(getMachine().getKeyboard());
+            addArgs(paramsList, DeviceOptions.argsFor(context, DeviceOptions.FILE_KEYBOARD,
+                    getMachine().getKeyboard()));
         }
 
-        if (getMachine().getMouse() != null && !getMachine().getMouse().equals("ps2")) {
-            String mouseDevice = getMachine().getMouse();
-            if (mouseDevice.startsWith("virtio-")) {
-                // VirtIO 输入设备位于 virtio 总线上，因此不能添加 -usb。
-                // 单独的 virtio-tablet-pci / virtio-multitouch-pci 会让 guest
-                // 没有键盘，所以与 virtio-keyboard-pci 配对。
-                paramsList.add("-device");
-                paramsList.add(mouseDevice);
-                if (mouseDevice.startsWith("virtio-tablet-pci")
-                        || mouseDevice.startsWith("virtio-multitouch-pci")) {
-                    paramsList.add("-device");
-                    paramsList.add("virtio-keyboard-pci");
-                }
-            } else {
-                paramsList.add("-usb");
-                paramsList.add("-device");
-                paramsList.add(mouseDevice);
-                // 对于 ia64 架构的虚拟机，需要添加 usb-kbd 设备以支持键鼠
-                // 在 i8042=off 的情况下无需添加此设备（在 QEMU 中自动添加）
-//            if (LimboApplication.arch == Config.Arch.ia64 || LimboApplication.arch == Config.Arch.ia64w) {
-//                paramsList.add("-device");
-//                paramsList.add("usb-kbd");
-//            }
-            }
+        if (getMachine().getMouse() != null) {
+            addArgs(paramsList, DeviceOptions.argsFor(context, DeviceOptions.FILE_MOUSE,
+                    getMachine().getMouse()));
         }
         // FreshingAir: 在后面的位置加 USB 控制器，
         // 会被 usb-tablet “忽略”，故而找不到控制器
         // 挪到前面，让 usb-tablet 识别
-        addUSBController(paramsList);
+        addUSBController(context, paramsList);
     }
 
     /**
@@ -897,16 +902,13 @@ public class VMExecutor extends MachineExecutor {
     /**
      * 添加高级设置中选择的 USB 控制器/HID 设备。
      *
-     * <p>该值是 QEMU 设备名（或 "None" 表示不显式指定控制器）。
-     * 控制器型号直接作为 {@code -device} 传入；UI 只提供目标引擎中
-     * 实际编译进去的型号（见 ArchDefinitions#getUsbControllerValues），
-     * 因此 IA-64 构建（缺少 xHCI 设备）只能选 EHCI/UHCI。
+     * <p>设备名对应的 QEMU 参数存放在 assets/devices/usb_controllers.*.json，
+     * UI 只提供目标引擎中实际编译进去的型号（见 ArchDefinitions#getUsbControllerValues）。
      *
-     * <p>{@code usb-kbd} 是 USB HID 设备而非控制器，因此必须先有 USB 总线：
-     * 用 {@code -usb} 启用机器默认控制器（与 addUIOptions 对 USB 鼠标的处理一致）。
-     * 仅当 USB 鼠标尚未启用 {@code -usb} 时才添加。
+     * <p>{@code usb-kbd} 的参数是 {@code -usb -device usb-kbd}；如果 USB 鼠标
+     * 已经启用过 {@code -usb}，这里去掉重复的 {@code -usb}。
      */
-    private void addUSBController(ArrayList<String> paramsList) {
+    private void addUSBController(Context context, ArrayList<String> paramsList) {
         String usbController = getMachine().getUsbController();
         if (usbController == null)
             return;
@@ -914,34 +916,36 @@ public class VMExecutor extends MachineExecutor {
         if (device.isEmpty() || "None".equalsIgnoreCase(device))
             return;
 
-        if ("usb-kbd".equals(device)) {
-            if (!paramsList.contains("-usb"))
-                paramsList.add("-usb");
-            paramsList.add("-device");
-            paramsList.add("usb-kbd");
-        } else {
+        String args = DeviceOptions.argsFor(context, DeviceOptions.usbControllerFile(), device);
+        if (args == null) {
+            // 兼容旧数据：未知值仍按 -device <name> 处理
             paramsList.add("-device");
             paramsList.add(device);
+            return;
         }
+        if (paramsList.contains("-usb") && args.contains("-usb")) {
+            args = args.replace("-usb", "").trim();
+        }
+        addArgs(paramsList, args);
     }
 
     /**
      * 添加音频设备选项。
      */
-    private void addAudioOptions(ArrayList<String> paramsList) {
+    private void addAudioOptions(Context context, ArrayList<String> paramsList) {
         String soundCard = getSoundCard();
-        if (soundCard != null) {
-            // virtio-sound 默认暴露一个 capture 和一个 playback 流，
-            // QEMU 会把它们拆成 "out" 和 "in" 两半（hw/audio/virtio-snd.c）。
-            // 输入流会让 SDL 打开 Android 录音设备，而应用没有申请
-            // RECORD_AUDIO 权限，因此总是失败（"Could not create a backend
-            // for voice 'virtio-sound.in'"）。只保留一个流即可只播放。
-            if (soundCard.startsWith("virtio-sound")) {
-                soundCard += ",streams=1";
-            }
+        if (soundCard == null) {
+            return;
+        }
+        // virtio-sound-pci 的参数已带 streams=1（只保留播放流），见
+        // assets/devices/soundcards.json。
+        String args = DeviceOptions.argsFor(context, DeviceOptions.FILE_SOUNDCARDS, soundCard);
+        if (args == null) {
             paramsList.add("-device");
             paramsList.add(soundCard);
+            return;
         }
+        addArgs(paramsList, args);
     }
 
     /**
@@ -996,7 +1000,7 @@ public class VMExecutor extends MachineExecutor {
     /**
      * 添加 CPU 和主板相关选项：-smp、-M、-cpu、-m，以及 ACPI/HPET 禁用。
      */
-    private void addCpuBoardOptions(ArrayList<String> paramsList) {
+    private void addCpuBoardOptions(Context context, ArrayList<String> paramsList) {
         //XXX: SMP 对某些 guest OS 不能正常工作，
         // 因此只在 KVM 下启用多核；
         // 普通模拟除非启用 mttcg 否则没有收益，而 mttcg 对 x86 guest 尚不可用。
@@ -1004,8 +1008,14 @@ public class VMExecutor extends MachineExecutor {
             paramsList.add("-smp");
             paramsList.add(getMachine().getCpuNum() + "");
         }
-        if (getMachineType() != null && !getMachineType().equals("Default")) {
-            String machineParams = getMachineType();
+        String machineType = getMachineType();
+        if (machineType != null && !machineType.equals("Default")) {
+            // 机型对应的 -M 参数来自 assets/devices/machine_types.*.json
+            String machineParams = DeviceOptions.argsFor(context,
+                    DeviceOptions.machineTypesFile(), machineType);
+            if (machineParams == null) {
+                machineParams = "-M " + machineType;
+            }
             // 仅 IA-64：当用户禁用 i8042 PS/2 控制器时追加 i8042=off，
             // 启用 NVRAM 时追加 nvram=<path>（未显式设置路径时使用应用管理的文件）。
             // Windows XP / Server 2003 IA64 文本模式安装无法使用 PS/2，
@@ -1017,7 +1027,7 @@ public class VMExecutor extends MachineExecutor {
                 // (itanium-vpc / ia64-vpc / itanium2-vpc)。HP 工作站型号
                 // (hp-i2000 / hp-zx2000 / hp-zx6000) 没有 i8042 控制器，
                 // 因此追加 i8042=off 会让 QEMU 拒绝该机器并启动失败。
-                if (machineParams.contains("vpc") && getMachine().getDisableI8042() == 1) {
+                if (machineType.contains("vpc") && getMachine().getDisableI8042() == 1) {
                     machineParams += ",i8042=off";
                 }
                 if (getMachine().getEnableNvram() == 1) {
@@ -1028,15 +1038,23 @@ public class VMExecutor extends MachineExecutor {
                     machineParams += ",nvram=" + nvramPath;
                 }
             }
-            paramsList.add("-M");
-            paramsList.add(machineParams);
+            addArgs(paramsList, machineParams);
         }
 
-        //FIXME: 引用有问题，导致 sparc qemu 找不到 cpu 定义；
-        // 目前暂时从 sparc 的 cpu 下拉列表中移除相关项。
+        // HP 工作站型号 (hp-i2000 / hp-zx2000 / hp-zx6000) 硬性要求
+        // 它们自己的 CPU (merced-800 / mckinley-900 / madison-1500)，
+        // 拒绝 -cpu 覆盖，因此对它们绝不要传用户选择的 CPU；
+        // QEMU 会使用机器默认 CPU。
+        boolean isHpMachine = machineType != null && machineType.startsWith("hp-");
+
+        // CPU 型号对应的 -cpu 参数来自 assets/devices/cpu.*.json
         String cpu = getMachine().getCpu();
-        if (cpu != null && cpu.contains(" ")) {
-            cpu = "'" + cpu + "'"; // XXX: sparc cpu 名称需要加引号
+        String cpuArgs = null;
+        if (!isHpMachine && cpu != null && !cpu.equals("Default")) {
+            cpuArgs = DeviceOptions.argsFor(context, DeviceOptions.cpuFile(), cpu);
+            if (cpuArgs == null) {
+                cpuArgs = "-cpu '" + cpu + "'"; // XXX: cpu 名称含空格时需要加引号
+            }
         }
 
         //XXX: 对 x86 禁用 tsc 特性，因为某些 guest 会内核 panic；
@@ -1050,9 +1068,10 @@ public class VMExecutor extends MachineExecutor {
         // 绝不应用于 x86_64 目标。
         if (getMachine().getDisableTSC() == 1 && LimboApplication.arch == Config.Arch.x86) {
             if (cpu == null || cpu.equals("Default")) {
-                cpu = "qemu32";
+                cpuArgs = "-cpu qemu32,-tsc";
+            } else if (cpuArgs != null) {
+                cpuArgs += ",-tsc";
             }
-            cpu += ",-tsc";
         }
 
         // ACPI/HPET 禁用是 x86 独有的概念。QEMU 9.0 移除了 -no-acpi/-no-hpet
@@ -1077,14 +1096,8 @@ public class VMExecutor extends MachineExecutor {
             }
         }
 
-        // HP 工作站型号 (hp-i2000 / hp-zx2000 / hp-zx6000) 硬性要求
-        // 它们自己的 CPU (merced-800 / mckinley-900 / madison-1500)，
-        // 拒绝 -cpu 覆盖，因此对它们绝不要传用户选择的 CPU；
-        // QEMU 会使用机器默认 CPU。
-        boolean isHpMachine = getMachineType() != null && getMachineType().startsWith("hp-");
-        if (!isHpMachine && cpu != null && !cpu.equals("Default")) {
-            paramsList.add("-cpu");
-            paramsList.add(cpu);
+        if (!isHpMachine && cpuArgs != null) {
+            addArgs(paramsList, cpuArgs);
         }
 
         paramsList.add("-m");
@@ -1109,25 +1122,35 @@ public class VMExecutor extends MachineExecutor {
      * <p>注意：加速器选项放在 extra params 之后添加，因为 QEMU 只认第一个
      * 同名选项，这样 extra params 无法覆盖它。
      */
-    private void addAccelerationOptions(@NonNull ArrayList<String> paramsList) {
+    private void addAccelerationOptions(Context context, @NonNull ArrayList<String> paramsList) {
 
         // XXX: 我们在 extra params 之后添加加速器选项，
         // 因为 QEMU 只应用该选项的第一个实例，
         // 这样 extra params 无法覆盖它。
         String accelMode = getMachine().getAccelMode();
-        paramsList.add("-accel");
-        if (Machine.ACCEL_KVM.equals(accelMode)) {
-            paramsList.add("kvm");
-        } else if (Machine.ACCEL_GUNYAH.equals(accelMode)) {
-            paramsList.add("gunyah");
-        } else if (Machine.ACCEL_GZVM.equals(accelMode)) {
-            paramsList.add("gzvm");
-        } else {
-            // 默认：TCG，由 MTTCG 开关控制线程模式
-            paramsList.add(getMachine().getEnableMTTCG() != 0
-                    ? "tcg,thread=multi"
-                    : "tcg,thread=single");
+        // 加速器名称与参数的对应关系见 assets/devices/accelerators.json
+        String args = DeviceOptions.argsFor(context, DeviceOptions.FILE_ACCELERATORS,
+                ArchDefinitions.accelLabelFor(accelMode));
+        if (args == null) {
+            paramsList.add("-accel");
+            if (Machine.ACCEL_KVM.equals(accelMode)) {
+                paramsList.add("kvm");
+            } else if (Machine.ACCEL_GUNYAH.equals(accelMode)) {
+                paramsList.add("gunyah");
+            } else if (Machine.ACCEL_GZVM.equals(accelMode)) {
+                paramsList.add("gzvm");
+            } else {
+                paramsList.add(getMachine().getEnableMTTCG() != 0
+                        ? "tcg,thread=multi"
+                        : "tcg,thread=single");
+            }
+            return;
         }
+        // TCG 的线程模式仍由 MTTCG 开关决定
+        if (Machine.ACCEL_TCG.equals(accelMode)) {
+            args += getMachine().getEnableMTTCG() != 0 ? ",thread=multi" : ",thread=single";
+        }
+        addArgs(paramsList, args);
     }
 
     /**
@@ -1145,7 +1168,7 @@ public class VMExecutor extends MachineExecutor {
     /**
      * 添加网络选项：-net user/tap/none 以及 -net nic。
      */
-    private void addNetworkOptions(ArrayList<String> paramsList) throws Exception {
+    private void addNetworkOptions(Context context, ArrayList<String> paramsList) throws Exception {
 
         String network = getNetCfg();
         if (network != null) {
@@ -1186,13 +1209,20 @@ public class VMExecutor extends MachineExecutor {
 
         String networkCard = getNicCard();
         if (networkCard != null) {
-            paramsList.add("-net");
-            String nicParams = "nic";
-            if ("tap".equals(network))
-                nicParams += ",vlan=0";
-            if (!networkCard.equals("Default"))
-                nicParams += (",model=" + networkCard);
-            paramsList.add(nicParams);
+            // 网卡参数（含 -net nic）来自 assets/devices/nic_cards.*.json
+            String nicArgs = DeviceOptions.argsFor(context, DeviceOptions.nicFile(), networkCard);
+            if (nicArgs == null) {
+                // 兼容旧数据：未知网卡仍按旧的 -net nic 形式拼接
+                StringBuilder nicParams = new StringBuilder("-net nic");
+                if ("tap".equals(network))
+                    nicParams.append(",vlan=0");
+                if (!networkCard.equals("Default"))
+                    nicParams.append(",model=").append(networkCard);
+                nicArgs = nicParams.toString();
+            } else if ("tap".equals(network)) {
+                nicArgs += ",vlan=0";
+            }
+            addArgs(paramsList, nicArgs);
         }
     }
 
@@ -1241,7 +1271,7 @@ public class VMExecutor extends MachineExecutor {
      * <p>virtio-gpu 系列使用 -device 挂载，并配合 -vga none 避免与主板默认
      * VGA 冲突；virtio-gpu-gl 还会追加 blob/hostmem/venus 属性。
      */
-    private void addGraphicsOptions(ArrayList<String> paramsList) {
+    private void addGraphicsOptions(Context context, ArrayList<String> paramsList) {
         String vga = getMachine().getVga();
         if (vga == null) {
             return;
@@ -1275,52 +1305,54 @@ public class VMExecutor extends MachineExecutor {
         }
         if (vga.equals("Default")) {
             // 不做任何事
-        } else if (vga.startsWith("virtio-gpu")) {
-            // virtio-gpu-pci / virtio-gpu-gl-pci 是 PCI 设备，不是 -vga
-            // bios 类型，因此用 -device 挂载。除非给出 -vga none，
-            // 否则主板会再添加自己的默认 (std) VGA，导致 guest 有两个
-            // 适配器、QEMU 有两个控制台 —— Android 显示后端只能显示其中
-            // 一个，因此 virtio-gpu 输出永远不可见。
-            String vgaDevice = vga;
-            // Venus（Vulkan over VirGL）只由 GL 设备提供：
-            // "venus" 属性声明在 hw/display/virtio-gpu-gl.c 中，
-            // 因此普通 virtio-gpu-pci 会把它当作未知属性拒绝。
-            // venus=on 让 QEMU 宣告 VIRTIO_GPU_CAPSET_VENUS 并向
-            // virglrenderer 请求 VIRGL_RENDERER_VENUS | VIRGL_RENDERER_RENDER_SERVER，
-            // 因此 renderer 也必须以 venus 支持构建 (-Dvenus)。
-            //
-            // venus 还需要 host blobs：除非同时给出 blob=on 和
-            // hostmem=<size>，否则 hw/display/virtio-gpu.c 的 realize 会失败，
-            // 报 "venus requires enabled blob and hostmem options"，
-            // 因此这两个前提条件随 venus 属性一起带上。
-            if (vgaDevice.startsWith("virtio-gpu-gl")) {
-                if (!vgaDevice.contains(",blob=")) {
-                    vgaDevice += ",blob=on";
-                }
-                if (!vgaDevice.contains(",hostmem=")) {
-                    vgaDevice += ",hostmem=" + GL_HOSTMEM_SIZE;
-                }
-                if (BuildFeatures.virglVenus() && !vgaDevice.contains(",venus=")) {
-                    vgaDevice += ",venus=on";
-                }
-            }
-            paramsList.add("-vga");
-            paramsList.add("none");
-            paramsList.add("-device");
-            paramsList.add(vgaDevice);
-        } else if (vga.equals("nographic")) {
+            return;
+        }
+        if (vga.equals("nographic")) {
             paramsList.add("-nographic");
-        } else {
+            return;
+        }
+        // 显卡对应的参数（含 -vga / -device）来自 assets/devices/vga.*.json
+        String args = DeviceOptions.argsFor(context, DeviceOptions.vgaFile(), vga);
+        if (args == null) {
+            // 兼容旧数据：未知显卡值仍按 -vga <name> 处理
             paramsList.add("-vga");
             paramsList.add(vga);
+            return;
         }
+        // Venus（Vulkan over VirGL）只由 GL 设备提供：
+        // "venus" 属性声明在 hw/display/virtio-gpu-gl.c 中，
+        // 因此普通 virtio-gpu-pci 会把它当作未知属性拒绝。
+        // venus 还需要 host blobs：除非同时给出 blob=on 和 hostmem=<size>，
+        // 否则 hw/display/virtio-gpu.c 的 realize 会失败。
+        if (vga.startsWith("virtio-gpu-gl")) {
+            if (!args.contains(",blob=")) {
+                args += ",blob=on";
+            }
+            if (!args.contains(",hostmem=")) {
+                args += ",hostmem=" + GL_HOSTMEM_SIZE;
+            }
+            if (BuildFeatures.virglVenus() && !args.contains(",venus=")) {
+                args += ",venus=on";
+            }
+        }
+        addArgs(paramsList, args);
     }
 
     /**
      * 添加启动选项：-boot、-kernel、-initrd、-append。
      */
-    private void addBootOptions(ArrayList<String> paramsList) {
-        if (getBootDevice() != null) {
+    private void addBootOptions(Context context, ArrayList<String> paramsList) {
+        // 启动设备对应的 -boot 参数来自 assets/devices/boot_devices.json
+        String boot = getMachine().getBootDevice();
+        String bootArgs = null;
+        if (boot != null && !boot.equals("Default")
+                && LimboApplication.arch != Config.Arch.arm
+                && LimboApplication.arch != Config.Arch.arm64) {
+            bootArgs = DeviceOptions.argsFor(context, DeviceOptions.FILE_BOOT_DEVICES, boot);
+        }
+        if (bootArgs != null) {
+            addArgs(paramsList, bootArgs);
+        } else if (getBootDevice() != null) {
             paramsList.add("-boot");
             paramsList.add(getBootDevice());
         }

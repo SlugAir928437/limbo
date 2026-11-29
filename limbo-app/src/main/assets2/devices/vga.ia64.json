@@ -1,0 +1,5 @@
+{
+  "std": "-vga std",
+  "ati": "-vga ati",
+  "quadro2": "-vga quadro2"
+}

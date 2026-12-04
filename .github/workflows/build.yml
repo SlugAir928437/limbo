@@ -72,8 +72,9 @@ jobs:
     #               aarch64）合并为【一条任务】：QEMU 的 --target-list 支持逗号
     #               分隔的多目标，因此一次依赖栈构建 + 一次 QEMU 配置构建即可
     #               同时产出这四个架构，不再像过去那样各自重复编译整条依赖栈。
-    #   ia64     -> IA-64 fork（源码树与官方不同，必须单独一条；Makefile 会自动
-    #               跳过 spice / VirGL）
+    #   ia64     -> 与 official 共用同一棵 QEMU 源码树（SlugAir928437/QEMU，已含
+    #               IA-64 模拟），但因不构建 spice / VirGL / Mesa / ANGLE，单独一条
+    #               任务，避免这些依赖被拉进 ia64 构建。
     # 构建参数集中在这里：每一步都会继承同样的环境，等价于原来单步
     # `make limbo` 里 export 的那些变量。NDK_ROOT / BUILD_THREADS 依赖运行时的
     # runner 环境，无法在 job env 里求值，由下方「准备构建环境」步骤写入
@@ -122,11 +123,9 @@ jobs:
 
       # 源码获取统一收进 jni/Makefile 的 fetch 目标（qemu/gtk4android 已取消 git
       # submodule，全部由 `make fetch` 克隆）；QEMU 的补丁【不再在构建时应用】：
-      #   x86/arm 模拟架构  -> 克隆 SlugAir928437/QEMU（官方 v11.0.0 + Limbo 全部
-      #                        补丁已经打好的源码仓库）
-      #   ia64              -> 下载 IA-64 fork（FreshingAir/qemu-system-ia64），
-      #                        它自己的 Android 适配补丁仍由 fetch-qemu 应用
-      #   gtk4android       -> 下载 SlugAir928437/gtk4android
+      #   x86/arm/ia64  -> 统一克隆 SlugAir928437/QEMU（官方 v11.0.0 + Limbo 全部
+      #                    补丁 + IA-64 模拟已经包含的源码仓库）
+      #   gtk4android   -> 下载 SlugAir928437/gtk4android
       # 构建链被拆成下面这些独立步骤：fetch -> ndk -> 每个依赖各自的
       # config-X + X（libffi / glib / pixman / slirp / spice / gtk / virglrenderer，
       # 保持 jni/Makefile 里 config-deps -> deps 的相对次序）-> config-angle ->

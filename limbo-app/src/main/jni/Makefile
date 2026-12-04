@@ -9,14 +9,16 @@ else
 endif
 
 # ---------------------------------------------------------------------------
-# IA-64 客户机（BUILD_GUEST=ia64-softmmu）走 IA-64 QEMU fork，跳过 VirGL/VirtIO-GPU
-# 与 SPICE 两套栈：
+# 客户机（BUILD_GUEST=ia64-softmmu 等）统一使用同一棵 QEMU 源码树，跳过
+# VirGL/VirtIO-GPU、Mesa、ANGLE 与 SPICE 几套显示栈：
 #   * VirGL/VirtIO-GPU：virglrenderer + QEMU 的 -Dopengl=enabled
 #     -Dvirglrenderer=enabled（即 virtio-gpu-gl-pci）。IA-64 机型用不到，关掉
 #     USE_VIRGL 后 fetch/config/build/link 各环节都自动跳过。
+#   * Mesa（zink）：仅是 virgl 的渲染后端，随 USE_VIRGL_ZINK 一起关闭。
 #   * SPICE：spice-server 栈（openssl/libjpeg-turbo/spice-protocol）+ QEMU 的
 #     --enable-spice（即 qxl-vga 显示卡）。IA-64 的 QEMU 改为 --disable-spice，
 #     spice 相关的 fetch/config/build 目标也不再执行。
+#   * ANGLE：virtio-gpu-gl-pci 的运行时 GL 后端，IA-64 机型用不到。
 # Java 侧同步隐藏这些显示卡（见 ArchDefinitions#getVGAValues）。
 # ---------------------------------------------------------------------------
 ifeq ($(strip $(BUILD_GUEST)),ia64-softmmu)
@@ -1161,24 +1163,16 @@ endif
 
 # ---------------------------------------------------------------------------
 # 源码获取（把 build workflow 里的“下载代码”收进 Makefile）
-# 幂等：目标目录已就绪则跳过。qemu 按 BUILD_GUEST 自动选择：
-#   x86/arm (i386/x86_64/arm/aarch64)
-#       -> SlugAir928437/QEMU：官方 QEMU v11.0.0 + Limbo 全部补丁【已经打好】的
-#          源码仓库。补丁不再由本 Makefile 应用，构建时只做一次浅克隆。
-#   ia64（或空）
-#       -> IA-64 fork（FreshingAir/qemu-system-ia64），仍由下面 fetch-qemu
-#          应用它自己的 Android 适配补丁。
+# 幂等：目标目录已就绪则跳过。qemu 统一使用 SlugAir928437/QEMU：
+# 官方 QEMU v11.0.0 + Limbo 全部补丁 + IA-64 模拟【已经包含】的源码仓库。
+# x86/arm/ia64 所有客户机都从这棵树构建，构建时只做一次浅克隆。
 # gtk4android 亦由此处克隆（不再以 git submodule 形式存在于仓库）。
 # ---------------------------------------------------------------------------
 # 可用环境变量覆盖（CI 手动触发时传入自定义 QEMU 仓库/分支）
 QEMU_OFFICIAL_URL      ?= https://github.com/SlugAir928437/QEMU.git
 QEMU_OFFICIAL_BRANCH   ?= main
-QEMU_FORK_URL          ?= https://github.com/FreshingAir/qemu-system-ia64.git
-QEMU_FORK_BRANCH       ?= main
-# IA-64 fork 仍缺的 Android 适配（fork 未合入）
-QEMU_FORK_PATCH     := $(LIMBO_JNI_ROOT)/patches/qemu-ia64-fork-android.patch
 # GTK/SPICE 的 Android gl=on 适配（GtkGLArea + 无 GBM 的 spice GL 扫描输出）。
-# 官方 QEMU 树克隆后按需应用；补丁已合入 fork 时 --check 失败即跳过。
+# 官方 QEMU 树克隆后按需应用；补丁已合入源码树时 --check 失败即跳过。
 QEMU_GL_PATCH       := $(LIMBO_JNI_ROOT)/patches/qemu-v11.0.0-gtk-spice-gl.patch
 
 AGL_MESON_FLAGS     := -Dagl=enabled
@@ -1251,34 +1245,14 @@ SPICE_TGZ            := https://www.spice-space.org/download/releases/spice-0.16
 # local (unix socket) GL scanout.
 SPICE_VERSION        := 0.16.0
 
-QEMU_OFFICIAL_GUESTS := x86_64-softmmu i386-softmmu arm-softmmu aarch64-softmmu
-QEMU_COMMA := ,
-QEMU_EMPTY :=
-QEMU_SPACE := $(QEMU_EMPTY) $(QEMU_EMPTY)
-QEMU_GUESTS := $(subst $(QEMU_COMMA),$(QEMU_SPACE),$(strip $(BUILD_GUEST)))
-
-ifeq ($(strip $(QEMU_GUESTS)),)
-# 未指定 BUILD_GUEST：沿用旧行为（IA-64 fork）
-QEMU_USE_OFFICIAL := no
-else ifeq ($(filter-out $(QEMU_OFFICIAL_GUESTS),$(QEMU_GUESTS)),)
-QEMU_USE_OFFICIAL := yes
-else
-QEMU_USE_OFFICIAL := no
-endif
-
-# gzvm / gunyah 加速器与 Android EGL 初始化仅适用于官方 QEMU 11.0.0 树
-# IA-64 fork 无对应 meson 选项，默认关闭。
-ifneq ($(QEMU_USE_OFFICIAL), yes)
-ACCEL_MESON_FLAGS    :=
-AGL_MESON_FLAGS      :=
-endif
+# 所有客户机（x86/arm/ia64）共用同一棵 QEMU 源码树，gzvm / gunyah 加速器与
+# Android EGL 初始化均可用。
 
 # VirtIO GPU GL (virtio-gpu-gl-pci): hw/display/meson.build only builds
 # virtio-gpu-pci-gl.c when meson found both virglrenderer and epoxy/EGL, so
 # QEMU must be configured with -Dopengl=enabled -Dvirglrenderer=enabled.
 #  - the flags are only passed when the checked out QEMU tree really declares
-#    those meson options (official 11.0.0 tree and the IA-64 fork both do),
-#    otherwise ./configure would abort with "Unknown option";
+#    those meson options, otherwise ./configure would abort with "Unknown option";
 #  - recursive '=' on purpose: the tree check runs when the config-qemu recipe
 #    is expanded, i.e. after fetch-qemu has downloaded the source tree.
 #  - the option names are matched without the "option('...')" punctuation: a
@@ -1483,41 +1457,21 @@ fetch-sdl2:
 	fi
 
 fetch-qemu:
-	@echo ">> fetch-qemu: BUILD_GUEST='$(BUILD_GUEST)' 使用官方?=$(QEMU_USE_OFFICIAL)"
-	@if [ "$(QEMU_USE_OFFICIAL)" = "yes" ]; then \
-		if [ ! -d "$(LIMBO_JNI_ROOT)/qemu/.git" ]; then \
-			echo ">> x86/arm guest: 克隆已打补丁的 QEMU 源码 $(QEMU_OFFICIAL_URL) ($(QEMU_OFFICIAL_BRANCH))"; \
-			echo ">>                （官方 v11.0.0 + Limbo 全部补丁，本 Makefile 不再应用补丁）"; \
-			rm -rf "$(LIMBO_JNI_ROOT)/qemu"; \
-			git clone --depth 1 --branch $(QEMU_OFFICIAL_BRANCH) --single-branch $(QEMU_OFFICIAL_URL) "$(LIMBO_JNI_ROOT)/qemu"; \
-		else \
-			echo ">> 已打补丁的 QEMU 源码已存在，跳过"; \
-		fi; \
-		if git -C "$(LIMBO_JNI_ROOT)/qemu" apply --check "$(QEMU_GL_PATCH)" 2>/dev/null; then \
-			echo ">> qemu: 应用 GTK/SPICE gl=on 补丁"; \
-			git -C "$(LIMBO_JNI_ROOT)/qemu" apply "$(QEMU_GL_PATCH)"; \
-		else \
-			echo ">> qemu: GTK/SPICE gl=on 补丁已合入，跳过"; \
-		fi; \
-		echo ">> official qemu 就绪（补丁已包含在源码里）"; \
+	@echo ">> fetch-qemu: BUILD_GUEST='$(BUILD_GUEST)' 源码=$(QEMU_OFFICIAL_URL) ($(QEMU_OFFICIAL_BRANCH))"
+	@if [ ! -d "$(LIMBO_JNI_ROOT)/qemu/.git" ]; then \
+		echo ">> 克隆已打补丁的 QEMU 源码（官方 v11.0.0 + Limbo 全部补丁 + IA-64 模拟）"; \
+		rm -rf "$(LIMBO_JNI_ROOT)/qemu"; \
+		git clone --depth 1 --branch $(QEMU_OFFICIAL_BRANCH) --single-branch $(QEMU_OFFICIAL_URL) "$(LIMBO_JNI_ROOT)/qemu"; \
 	else \
-		if [ ! -d "$(LIMBO_JNI_ROOT)/qemu/.git" ]; then \
-			echo ">> ia64 guest: 下载 IA-64 fork $(QEMU_FORK_BRANCH)"; \
-			rm -rf "$(LIMBO_JNI_ROOT)/qemu"; \
-			git clone --depth 1 --branch $(QEMU_FORK_BRANCH) --single-branch $(QEMU_FORK_URL) "$(LIMBO_JNI_ROOT)/qemu"; \
-		else \
-			echo ">> qemu fork 已存在，跳过"; \
-		fi; \
-		if [ ! -f "$(QEMU_FORK_PATCH)" ]; then \
-			echo "ERROR: $(QEMU_FORK_PATCH) 缺失，需 git add 提交后再构建"; exit 1; \
-		fi; \
-		if git -C "$(LIMBO_JNI_ROOT)/qemu" apply --check "$(QEMU_FORK_PATCH)" 2>/dev/null; then \
-			echo ">> qemu fork: 应用 copy_file_range 补丁"; \
-			git -C "$(LIMBO_JNI_ROOT)/qemu" apply "$(QEMU_FORK_PATCH)"; \
-		else \
-			echo ">> qemu fork: copy_file_range 补丁已应用或无需应用"; \
-		fi; \
-	fi
+		echo ">> 已打补丁的 QEMU 源码已存在，跳过"; \
+	fi; \
+	if git -C "$(LIMBO_JNI_ROOT)/qemu" apply --check "$(QEMU_GL_PATCH)" 2>/dev/null; then \
+		echo ">> qemu: 应用 GTK/SPICE gl=on 补丁"; \
+		git -C "$(LIMBO_JNI_ROOT)/qemu" apply "$(QEMU_GL_PATCH)"; \
+	else \
+		echo ">> qemu: GTK/SPICE gl=on 补丁已合入，跳过"; \
+	fi; \
+	echo ">> qemu 就绪（补丁已包含在源码里）"
 
 fetch-gtk4android:
 	@if [ ! -d "$(LIMBO_JNI_ROOT)/gtk4android/.git" ]; then \

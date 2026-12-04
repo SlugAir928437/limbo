@@ -20,7 +20,7 @@ permissions:
 #   AARCH64 edk2-aarch64-code.fd     本仓库 jni/edk2/make_edk2.sh（ArmVirtQemu）
 #   GUNYAH  edk2-aarch64-gunyah.fd   AnyLaySys/edk2-aarch64-gunyah（ArmVirtGunyah.dsc）
 #   GZVM    edk2-aarch64-gzvm.fd     AnyLaySys/edk2-aarch64-gzvm（ArmVirtGzvm.dsc）
-#   IA64    ia64-firmware.bin        syunnPC/qemu-system-ia64（roms/ia64-firmware）
+#   IA64    ia64-firmware.bin        SlugAir928437/QEMU（roms/ia64-firmware）
 #
 # 外部仓库的构建方式照搬各自 .github/workflows/build.yml：
 #   gunyah / gzvm  -> Ubuntu + aarch64 交叉编译器，BaseTools + BaseTools 版 edksetup
@@ -101,7 +101,7 @@ jobs:
               "IA64": {
                   "kind": "ia64",
                   "file": "ia64-firmware.bin",
-                  "repo": "syunnPC/qemu-system-ia64",
+                  "repo": "SlugAir928437/QEMU",
               },
           }
 

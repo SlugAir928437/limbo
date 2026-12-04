@@ -73,9 +73,9 @@ endif
 # 开关在 config 目标里按运行期条件决定，而不是解析期写死：
 #   1. 客户机目标是 aarch64-softmmu —— QEMU_HOST_CPU 只反映设备 ABI，ia64 客户机
 #      在 arm64 设备上同样是 aarch64，不能拿它判断；
-#   2. 当前 QEMU 源码树真的带 henge —— ia64-softmmu 走的是独立的 IA-64 fork，
-#      没有 meson_options.txt 里的 henge 选项，传 --enable-henge 会直接
-#      "unknown option" 失败。
+#   2. 当前 QEMU 源码树真的带 henge —— 所有客户机已统一到同一棵 QEMU 源码树，
+#      按 meson_options.txt 里的 henge 选项探测即可，避免对不带该选项的源码树
+#      传 --enable-henge 导致 "unknown option" 失败。
 # 用运行期检测还有另一个原因：解析本文件时 qemu/ 可能还没被 fetch-qemu 拉下来，
 # 那时按目录探测会把官方树误判成“没有 henge”。
 

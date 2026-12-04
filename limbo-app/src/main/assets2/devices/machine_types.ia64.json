@@ -1,9 +1,42 @@
 {
-  "itanium-vpc": "-M itanium-vpc",
-  "ia64-vpc": "-M ia64-vpc",
-  "itanium2-vpc": "-M itanium2-vpc",
-  "hp-i2000": "-M hp-i2000",
-  "hp-zx2000": "-M hp-zx2000",
-  "hp-zx6000": "-M hp-zx6000",
+  "itanium-vpc": {
+    "args": "-M itanium-vpc",
+    "append": {
+      "disableI8042": ",i8042=off",
+      "enableNvram": ",nvram={nvram}"
+    }
+  },
+  "ia64-vpc": {
+    "args": "-M ia64-vpc",
+    "append": {
+      "disableI8042": ",i8042=off",
+      "enableNvram": ",nvram={nvram}"
+    }
+  },
+  "itanium2-vpc": {
+    "args": "-M itanium2-vpc",
+    "append": {
+      "disableI8042": ",i8042=off",
+      "enableNvram": ",nvram={nvram}"
+    }
+  },
+  "hp-i2000": {
+    "args": "-M hp-i2000",
+    "append": {
+      "enableNvram": ",nvram={nvram}"
+    }
+  },
+  "hp-zx2000": {
+    "args": "-M hp-zx2000",
+    "append": {
+      "enableNvram": ",nvram={nvram}"
+    }
+  },
+  "hp-zx6000": {
+    "args": "-M hp-zx6000",
+    "append": {
+      "enableNvram": ",nvram={nvram}"
+    }
+  },
   "none": "-M none"
 }

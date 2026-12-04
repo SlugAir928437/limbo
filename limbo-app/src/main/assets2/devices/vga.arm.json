@@ -2,7 +2,18 @@
   "none": "",
   "std": "-vga std",
   "ati": "-vga ati",
-  "qxl": "-vga qxl",
+  "qxl": {
+    "args": "-vga qxl",
+    "arch": ["x86", "x86_64", "arm", "arm64"],
+    "features": ["spice"]
+  },
   "virtio-gpu-pci": "-vga none -device virtio-gpu-pci",
-  "virtio-gpu-gl-pci": "-vga none -device virtio-gpu-gl-pci"
+  "virtio-gpu-gl-pci": {
+    "args": "-vga none -device virtio-gpu-gl-pci",
+    "features": ["virgl", "gtk"],
+    "append": {
+      "always": ",blob=on,hostmem=2G",
+      "venus": ",venus=on"
+    }
+  }
 }

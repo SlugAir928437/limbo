@@ -1,7 +1,27 @@
 {
-  "VNC": "-vnc",
-  "SPICE": "-display none",
-  "SDL": "-display sdl,show-cursor=on",
-  "GTK": "-display gtk",
-  "AGL": "-display agl"
+  "VNC": {
+    "args": "-vnc",
+    "arch": ["*"]
+  },
+  "SPICE": {
+    "args": "-display none",
+    "arch": ["x86", "x86_64", "arm", "arm64"],
+    "features": ["spice"]
+  },
+  "SDL": {
+    "args": "-display sdl,show-cursor=on",
+    "arch": ["*"],
+    "features": ["sdl"]
+  },
+  "GTK": {
+    "args": "-display gtk",
+    "arch": ["*"],
+    "features": ["gtk"],
+    "minSdk": 31
+  },
+  "AGL": {
+    "args": "-display agl",
+    "arch": ["arm", "arm64"],
+    "features": ["agl"]
+  }
 }

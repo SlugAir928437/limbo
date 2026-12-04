@@ -1,7 +1,35 @@
 {
-  "TCG": "-accel tcg",
-  "KVM": "-accel kvm",
-  "Gunyah": "-accel gunyah",
-  "Gzvm": "-accel gzvm",
-  "Henge": "-accel henge"
+  "TCG": {
+    "args": "-accel tcg",
+    "mode": "tcg",
+    "arch": ["*"],
+    "append": {
+      "mttcg": ",thread=multi",
+      "!mttcg": ",thread=single"
+    }
+  },
+  "KVM": {
+    "args": "-accel kvm",
+    "mode": "kvm",
+    "arch": ["x86", "x86_64", "arm", "arm64"],
+    "features": ["kvm"]
+  },
+  "Gunyah": {
+    "args": "-accel gunyah",
+    "mode": "gunyah",
+    "arch": ["arm", "arm64"],
+    "features": ["gunyah"]
+  },
+  "Gzvm": {
+    "args": "-accel gzvm",
+    "mode": "gzvm",
+    "arch": ["arm", "arm64"],
+    "features": ["gzvm"]
+  },
+  "Henge": {
+    "args": "-accel henge",
+    "mode": "henge",
+    "arch": ["arm64"],
+    "features": ["henge"]
+  }
 }

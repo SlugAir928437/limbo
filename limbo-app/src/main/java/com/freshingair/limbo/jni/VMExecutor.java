@@ -90,11 +90,6 @@ public class VMExecutor extends MachineExecutor {
     /** SD 卡在 QMP 中的设备名。 */
     private static final String sdDeviceName = "sd0";
 
-    // virtio-gpu-gl 的 host memory 窗口大小（hostmem=...）。
-    // 这个窗口是真实的 qemu_ram_mmap() 预留（hw/display/virtio-gpu-gl.c），
-    // 因此必须足够小以便在手机上分配成功，同时又能容纳常见的 Vulkan blob 工作集。
-    private static final String GL_HOSTMEM_SIZE = "2G";
-
     /** QEMU 2.9.1 版本号，用于区分某些历史参数差异。 */
     private static final int  QEMU_VERSION_20901   = 20901;
     /** 读取日志文件时最多读取的字符数。 */
@@ -1010,34 +1005,16 @@ public class VMExecutor extends MachineExecutor {
         }
         String machineType = getMachineType();
         if (machineType != null && !machineType.equals("Default")) {
-            // 机型对应的 -M 参数来自 assets/devices/machine_types.*.json
+            // 机型对应的 -M 参数及条件后缀来自 assets/devices/machine_types.*.json。
+            // 例如 IA-64 的 i8042=off / nvram=<path> 由 JSON 的 append 条件表声明，
+            // 其他架构的 JSON 里没有这些后缀，因此不会收到它们。
             String machineParams = DeviceOptions.argsFor(context,
                     DeviceOptions.machineTypesFile(), machineType);
             if (machineParams == null) {
                 machineParams = "-M " + machineType;
             }
-            // 仅 IA-64：当用户禁用 i8042 PS/2 控制器时追加 i8042=off，
-            // 启用 NVRAM 时追加 nvram=<path>（未显式设置路径时使用应用管理的文件）。
-            // Windows XP / Server 2003 IA64 文本模式安装无法使用 PS/2，
-            // 因此 i8042=off 会让 QEMU 挂载 USB 键盘；没有它，
-            // "Press any key to boot from CD" 提示会超时，加载器在
-            // "Continuing normal boot." 后挂起。其他架构不能收到这些选项。
-            if (LimboApplication.arch == Config.Arch.ia64 || LimboApplication.arch == Config.Arch.ia64w) {
-                // "i8042" 机器属性只存在于 IA-64 VPC 机器上
-                // (itanium-vpc / ia64-vpc / itanium2-vpc)。HP 工作站型号
-                // (hp-i2000 / hp-zx2000 / hp-zx6000) 没有 i8042 控制器，
-                // 因此追加 i8042=off 会让 QEMU 拒绝该机器并启动失败。
-                if (machineType.contains("vpc") && getMachine().getDisableI8042() == 1) {
-                    machineParams += ",i8042=off";
-                }
-                if (getMachine().getEnableNvram() == 1) {
-                    String nvramPath = getMachine().getNvramPath();
-                    if (nvramPath == null || nvramPath.trim().isEmpty()) {
-                        nvramPath = LimboApplication.getNvramFile();
-                    }
-                    machineParams += ",nvram=" + nvramPath;
-                }
-            }
+            machineParams += DeviceOptions.appendFor(context,
+                    DeviceOptions.machineTypesFile(), machineType);
             addArgs(paramsList, machineParams);
         }
 
@@ -1047,30 +1024,19 @@ public class VMExecutor extends MachineExecutor {
         // QEMU 会使用机器默认 CPU。
         boolean isHpMachine = machineType != null && machineType.startsWith("hp-");
 
-        // CPU 型号对应的 -cpu 参数来自 assets/devices/cpu.*.json
+        // CPU 型号对应的 -cpu 参数及条件后缀来自 assets/devices/cpu.*.json。
+        // 例如 x86 的 disableTSC 后缀（Default 型回退到 qemu32,-tsc）只写在
+        // cpu.x86.json 里，其他架构的 CPU 列表不会收到 -tsc。
         String cpu = getMachine().getCpu();
         String cpuArgs = null;
-        if (!isHpMachine && cpu != null && !cpu.equals("Default")) {
-            cpuArgs = DeviceOptions.argsFor(context, DeviceOptions.cpuFile(), cpu);
-            if (cpuArgs == null) {
-                cpuArgs = "-cpu '" + cpu + "'"; // XXX: cpu 名称含空格时需要加引号
+        if (!isHpMachine && cpu != null) {
+            String cpuParams = DeviceOptions.argsFor(context, DeviceOptions.cpuFile(), cpu);
+            if (cpuParams == null) {
+                cpuParams = "-cpu '" + cpu + "'"; // XXX: cpu 名称含空格时需要加引号
             }
-        }
-
-        //XXX: 对 x86 禁用 tsc 特性，因为某些 guest 会内核 panic；
-        // 如果用户没有指定 cpu，则使用内部的 qemu32。
-        //
-        // ",-tsc" 后缀会清除 CPUID.1:EDX.TSC，只有 32 位 guest 能忍受
-        // （它们会回退到 PIT/PM 定时器）。64 位 Windows 内核会把不提供
-        // 时间戳计数器的处理器视为不支持，并在启动时 bugcheck
-        // STOP 0x0000005D (UNSUPPORTED_PROCESSOR) —— 无论用户选了哪个
-        // -cpu 型号，因为该后缀会追加到每个型号上。因此该 workaround
-        // 绝不应用于 x86_64 目标。
-        if (getMachine().getDisableTSC() == 1 && LimboApplication.arch == Config.Arch.x86) {
-            if (cpu == null || cpu.equals("Default")) {
-                cpuArgs = "-cpu qemu32,-tsc";
-            } else if (cpuArgs != null) {
-                cpuArgs += ",-tsc";
+            cpuParams += DeviceOptions.appendFor(context, DeviceOptions.cpuFile(), cpu);
+            if (!cpuParams.trim().isEmpty()) {
+                cpuArgs = cpuParams;
             }
         }
 
@@ -1128,9 +1094,10 @@ public class VMExecutor extends MachineExecutor {
         // 因为 QEMU 只应用该选项的第一个实例，
         // 这样 extra params 无法覆盖它。
         String accelMode = getMachine().getAccelMode();
-        // 加速器名称与参数的对应关系见 assets/devices/accelerators.json
-        String args = DeviceOptions.argsFor(context, DeviceOptions.FILE_ACCELERATORS,
-                ArchDefinitions.accelLabelFor(accelMode));
+        // 加速器名称、参数与末尾追加规则（如 TCG 的 thread=multi/single）
+        // 全部来自 assets/devices/accelerators.json
+        String accelLabel = ArchDefinitions.accelLabelFor(accelMode);
+        String args = DeviceOptions.argsFor(context, DeviceOptions.FILE_ACCELERATORS, accelLabel);
         if (args == null) {
             paramsList.add("-accel");
             if (Machine.ACCEL_KVM.equals(accelMode)) {
@@ -1148,10 +1115,7 @@ public class VMExecutor extends MachineExecutor {
             }
             return;
         }
-        // TCG 的线程模式仍由 MTTCG 开关决定
-        if (Machine.ACCEL_TCG.equals(accelMode)) {
-            args += getMachine().getEnableMTTCG() != 0 ? ",thread=multi" : ",thread=single";
-        }
+        args += DeviceOptions.appendFor(context, DeviceOptions.FILE_ACCELERATORS, accelLabel);
         addArgs(paramsList, args);
     }
 
@@ -1313,7 +1277,8 @@ public class VMExecutor extends MachineExecutor {
             paramsList.add("-nographic");
             return;
         }
-        // 显卡对应的参数（含 -vga / -device）来自 assets/devices/vga.*.json
+        // 显卡对应的参数（含 -vga / -device）与条件后缀（virtio-gpu-gl 的
+        // blob/hostmem/venus）全部来自 assets/devices/vga.*.json
         String args = DeviceOptions.argsFor(context, DeviceOptions.vgaFile(), vga);
         if (args == null) {
             // 兼容旧数据：未知显卡值仍按 -vga <name> 处理
@@ -1321,22 +1286,7 @@ public class VMExecutor extends MachineExecutor {
             paramsList.add(vga);
             return;
         }
-        // Venus（Vulkan over VirGL）只由 GL 设备提供：
-        // "venus" 属性声明在 hw/display/virtio-gpu-gl.c 中，
-        // 因此普通 virtio-gpu-pci 会把它当作未知属性拒绝。
-        // venus 还需要 host blobs：除非同时给出 blob=on 和 hostmem=<size>，
-        // 否则 hw/display/virtio-gpu.c 的 realize 会失败。
-        if (vga.startsWith("virtio-gpu-gl")) {
-            if (!args.contains(",blob=")) {
-                args += ",blob=on";
-            }
-            if (!args.contains(",hostmem=")) {
-                args += ",hostmem=" + GL_HOSTMEM_SIZE;
-            }
-            if (BuildFeatures.virglVenus() && !args.contains(",venus=")) {
-                args += ",venus=on";
-            }
-        }
+        args += DeviceOptions.appendFor(context, DeviceOptions.vgaFile(), vga);
         addArgs(paramsList, args);
     }
 

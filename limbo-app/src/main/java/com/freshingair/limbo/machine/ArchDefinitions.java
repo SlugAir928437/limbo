@@ -19,7 +19,6 @@ Copyright (C) Max Kastanas 2012
 package com.freshingair.limbo.machine;
 
 import android.content.Context;
-import android.os.Build;
 
 import com.freshingair.limbo.main.BuildFeatures;
 import com.freshingair.limbo.main.Config;
@@ -29,12 +28,14 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.Locale;
+import java.util.Map;
 
 /**
  * A simple utility class to retrieved often long architecture attribute lists.
  *
- * <p>可选设备列表本身（名称 → QEMU 参数片段）存放在 APK 的 assets/devices/*.json 中，
- * 由 {@link DeviceOptions} 读取；这里只负责按当前架构与构建特性过滤出可用的选项名。
+ * <p>可选设备列表本身（名称 → QEMU 参数片段、可用架构/构建特性、条件后缀）
+ * 存放在 APK 的 assets/devices/*.json 中，由 {@link DeviceOptions} 读取；
+ * 这里只把 JSON 的可用性规则转换成下拉框的选项列表。
  */
 public class ArchDefinitions {
     private static String TAG = "ArchDefinitions";
@@ -50,31 +51,25 @@ public class ArchDefinitions {
     /**
      * QXL (qxl-vga) 是否存在于当前架构的 QEMU 引擎中。
      *
-     * <p>上游 QEMU 只在 i386 机器配置里 `imply QXL`（hw/i386/Kconfig），
-     * Limbo 通过 patches/qemu-arm-qxl.patch 给 arm-softmmu/aarch64-softmmu
-     * 打开了 CONFIG_QXL（Makefile 的 fetch-qemu 负责应用），所以 x86/x86_64
-     * 与 arm/arm64 都带 qxl 设备；IA-64 的 QEMU 以 --disable-spice 配置，
-     * 没有 SPICE/QXL。
+     * <p>可用架构由 assets/devices/vga.*.json 的 {@code qxl} 项声明：上游 QEMU
+     * 只在 i386 机器配置里 `imply QXL`（hw/i386/Kconfig），Limbo 通过
+     * patches/qemu-arm-qxl.patch 给 arm-softmmu/aarch64-softmmu 打开了
+     * CONFIG_QXL（Makefile 的 fetch-qemu 负责应用），所以 x86/x86_64 与
+     * arm/arm64 都带 qxl 设备；IA-64 的 QEMU 以 --disable-spice 配置，
+     * 没有 SPICE/QXL，对应 JSON 里也没有该项。
      */
     public static boolean isQxlAvailable() {
-        return LimboApplication.arch == Config.Arch.x86
-                || LimboApplication.arch == Config.Arch.x86_64
-                || LimboApplication.arch == Config.Arch.arm
-                || LimboApplication.arch == Config.Arch.arm64;
+        return DeviceOptions.isArchAvailable(null, DeviceOptions.vgaFile(), "qxl");
     }
 
+    /** 按 vga.*.json 的 arch/features 过滤当前构建可用的显卡。 */
     public static ArrayList<String> getVGAValues(Context context) {
         ArrayList<String> vgaValues = new ArrayList<>();
-        for (String value : DeviceOptions.names(context, DeviceOptions.vgaFile())) {
-            // QXL 需要 SPICE 支持；virtio-gpu-gl 需要 virglrenderer 与 GTK 后端。
-            if ("qxl".equals(value) && !(isQxlAvailable() && BuildFeatures.spice())) {
-                continue;
+        for (Map.Entry<String, DeviceOptions.Option> entry
+                : DeviceOptions.loadOptions(context, DeviceOptions.vgaFile()).entrySet()) {
+            if (DeviceOptions.isAvailable(entry.getValue(), LimboApplication.arch)) {
+                vgaValues.add(entry.getKey());
             }
-            if ("virtio-gpu-gl-pci".equals(value)
-                    && !(BuildFeatures.virgl() && BuildFeatures.gtk())) {
-                continue;
-            }
-            vgaValues.add(value);
         }
         return vgaValues;
     }
@@ -194,64 +189,30 @@ public class ArchDefinitions {
     }
 
     /**
-     * 把已保存机型里构建时未编译的显示后端退回一个可用的值。
-     * 未启用 SDL 时退回 VNC（VNC 总是编进引擎）。
+     * 把已保存显示后端退回一个当前构建可用的值。
+     *
+     * <p>可用性由 display.json 的 arch/features/minSdk 决定；首选 SDL，
+     * 不可用时退回 VNC（VNC 总是编进引擎）。
      */
     public static String resolveUI(String ui) {
-        String fallback = Config.enable_SDL ? "SDL" : "VNC";
-        if ("GTK".equals(ui) && !(BuildFeatures.gtk()
-                && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)) {
-            return fallback;
+        if (isUIValueAvailable(ui)) {
+            return ui;
         }
-        if ("SPICE".equals(ui) && !BuildFeatures.spice()) {
-            return fallback;
-        }
-        if ("SDL".equals(ui) && !Config.enable_SDL) {
-            return "VNC";
-        }
-        return ui;
+        return isUIValueAvailable("SDL") ? "SDL" : "VNC";
+    }
+
+    private static boolean isUIValueAvailable(String ui) {
+        return DeviceOptions.isAvailable(
+                DeviceOptions.entryFor(null, DeviceOptions.FILE_DISPLAY, ui),
+                LimboApplication.arch);
     }
 
     public static ArrayList<String> getUIValues() {
         ArrayList<String> arrList = new ArrayList<>();
-        for (String ui : DeviceOptions.names(null, DeviceOptions.FILE_DISPLAY)) {
-            switch (ui) {
-                case "VNC":
-                    arrList.add(ui);
-                    break;
-                case "SPICE":
-                    // The QEMU engine must be built with CONFIG_SPICE; the IA-64
-                    // fork is configured with --disable-spice, so the option is
-                    // hidden there to avoid starting a VM with an unknown -spice.
-                    if (BuildFeatures.spice() && LimboApplication.arch != Config.Arch.ia64
-                            && LimboApplication.arch != Config.Arch.ia64w) {
-                        arrList.add(ui);
-                    }
-                    break;
-                case "SDL":
-                    if (Config.enable_SDL) {
-                        arrList.add(ui);
-                    }
-                    break;
-                case "GTK":
-                    // gtk4android is cross-compiled against API 31 and depends on
-                    // AMotionEvent_fromJava/AKeyEvent_fromJava, only exported by
-                    // libandroid.so on API 31+.
-                    if (BuildFeatures.gtk() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                        arrList.add(ui);
-                    }
-                    break;
-                case "AGL":
-                    // AGL 由 QEMU "-display agl" 渲染到应用自己的 Surface，
-                    // 仅 ARM/ARM64 的引擎后端可用。
-                    if (Config.enableAgl && (LimboApplication.arch == Config.Arch.arm
-                            || LimboApplication.arch == Config.Arch.arm64)) {
-                        arrList.add(ui);
-                    }
-                    break;
-                default:
-                    arrList.add(ui);
-                    break;
+        for (Map.Entry<String, DeviceOptions.Option> entry
+                : DeviceOptions.loadOptions(null, DeviceOptions.FILE_DISPLAY).entrySet()) {
+            if (DeviceOptions.isAvailable(entry.getValue(), LimboApplication.arch)) {
+                arrList.add(entry.getKey());
             }
         }
         return arrList;
@@ -273,44 +234,15 @@ public class ArchDefinitions {
     }
 
     /**
-     * 加速器选项（显示名 → QEMU 参数定义在 assets/devices/accelerators.json）。
-     * 是否提供 KVM / Gunyah / GZVM 仍由构建开关与客户机架构决定。
+     * 加速器选项。可用架构与所需构建特性由 assets/devices/accelerators.json
+     * 的 arch/features 字段声明。
      */
     public static ArrayList<String> getAccelValues() {
-        Config.Arch arch = LimboApplication.arch;
-        boolean pciArch = arch == Config.Arch.x86 || arch == Config.Arch.x86_64
-                || arch == Config.Arch.arm || arch == Config.Arch.arm64;
-        boolean armArch = arch == Config.Arch.arm || arch == Config.Arch.arm64;
-
         ArrayList<String> values = new ArrayList<>();
-        for (String label : DeviceOptions.names(null, DeviceOptions.FILE_ACCELERATORS)) {
-            switch (label) {
-                case "TCG":
-                    values.add(label);
-                    break;
-                case "KVM":
-                    if (Config.enableKVM && pciArch) {
-                        values.add(label);
-                    }
-                    break;
-                case "Gunyah":
-                    if (Config.enableGunyah && armArch) {
-                        values.add(label);
-                    }
-                    break;
-                case "Gzvm":
-                    if (Config.enableGZVM && armArch) {
-                        values.add(label);
-                    }
-                    break;
-                case "Henge":
-                    // 同架构用户态翻译器：只有 arm64 客户机才能用（宿主即 ARM64）。
-                    if (Config.enableHenge && arch == Config.Arch.arm64) {
-                        values.add(label);
-                    }
-                    break;
-                default:
-                    break;
+        for (Map.Entry<String, DeviceOptions.Option> entry
+                : DeviceOptions.loadOptions(null, DeviceOptions.FILE_ACCELERATORS).entrySet()) {
+            if (DeviceOptions.isAvailable(entry.getValue(), LimboApplication.arch)) {
+                values.add(entry.getKey());
             }
         }
         // JSON 缺失/损坏时至少保留 TCG，避免下拉框为空导致崩溃
@@ -322,22 +254,21 @@ public class ArchDefinitions {
 
     /** JSON 中的加速器显示名转换为数据库里保存的 Machine.ACCEL_* 值。 */
     public static String accelModeFor(String label) {
+        DeviceOptions.Option option =
+                DeviceOptions.entryFor(null, DeviceOptions.FILE_ACCELERATORS, label);
+        if (option != null && option.mode != null) {
+            return option.mode;
+        }
         return label == null ? null : label.toLowerCase(Locale.US);
     }
 
     /** Machine.ACCEL_* 值转换为 assets/devices/accelerators.json 中的键。 */
     public static String accelLabelFor(String mode) {
-        if (Machine.ACCEL_KVM.equals(mode)) {
-            return "KVM";
-        }
-        if (Machine.ACCEL_GUNYAH.equals(mode)) {
-            return "Gunyah";
-        }
-        if (Machine.ACCEL_GZVM.equals(mode)) {
-            return "Gzvm";
-        }
-        if (Machine.ACCEL_HENGE.equals(mode)) {
-            return "Henge";
+        for (Map.Entry<String, DeviceOptions.Option> entry
+                : DeviceOptions.loadOptions(null, DeviceOptions.FILE_ACCELERATORS).entrySet()) {
+            if (mode != null && mode.equals(entry.getValue().mode)) {
+                return entry.getKey();
+            }
         }
         return "TCG";
     }

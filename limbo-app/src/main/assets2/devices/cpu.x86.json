@@ -1,38 +1,148 @@
 {
-  "Default": "",
-  "486": "-cpu 486",
-  "athlon": "-cpu athlon",
-  "base": "-cpu base",
-  "Broadwell": "-cpu Broadwell",
-  "Conroe": "-cpu Conroe",
-  "Cooperlake": "-cpu Cooperlake",
-  "core2duo": "-cpu core2duo",
-  "coreduo": "-cpu coreduo",
-  "Denverton": "-cpu Denverton",
-  "Dhyana": "-cpu Dhyana",
-  "EPYC": "-cpu EPYC",
-  "Haswell": "-cpu Haswell",
-  "IvyBridge": "-cpu IvyBridge",
-  "KnightsMill": "-cpu KnightsMill",
-  "kvm32": "-cpu kvm32",
-  "kvm64": "-cpu kvm64",
-  "max": "-cpu max",
-  "n270": "-cpu n270",
-  "Nehalem": "-cpu Nehalem",
-  "Opteron_G1": "-cpu Opteron_G1",
-  "Opteron_G2": "-cpu Opteron_G2",
-  "Opteron_G3": "-cpu Opteron_G3",
-  "Opteron_G4": "-cpu Opteron_G4",
-  "Opteron_G5": "-cpu Opteron_G5",
-  "Penryn": "-cpu Penryn",
-  "pentium": "-cpu pentium",
-  "pentium2": "-cpu pentium2",
-  "pentium3": "-cpu pentium3",
-  "phenom": "-cpu phenom",
-  "qemu32": "-cpu qemu32",
-  "qemu64": "-cpu qemu64",
-  "SandyBridge": "-cpu SandyBridge",
-  "Snowridge": "-cpu Snowridge",
-  "Westmere": "-cpu Westmere",
-  "host": "-cpu host"
+  "Default": {
+    "args": "",
+    "append": {
+      "disableTSC&arch=x86": "-cpu qemu32,-tsc"
+    }
+  },
+  "486": {
+    "args": "-cpu 486",
+    "append": { "disableTSC&arch=x86": ",-tsc" }
+  },
+  "athlon": {
+    "args": "-cpu athlon",
+    "append": { "disableTSC&arch=x86": ",-tsc" }
+  },
+  "base": {
+    "args": "-cpu base",
+    "append": { "disableTSC&arch=x86": ",-tsc" }
+  },
+  "Broadwell": {
+    "args": "-cpu Broadwell",
+    "append": { "disableTSC&arch=x86": ",-tsc" }
+  },
+  "Conroe": {
+    "args": "-cpu Conroe",
+    "append": { "disableTSC&arch=x86": ",-tsc" }
+  },
+  "Cooperlake": {
+    "args": "-cpu Cooperlake",
+    "append": { "disableTSC&arch=x86": ",-tsc" }
+  },
+  "core2duo": {
+    "args": "-cpu core2duo",
+    "append": { "disableTSC&arch=x86": ",-tsc" }
+  },
+  "coreduo": {
+    "args": "-cpu coreduo",
+    "append": { "disableTSC&arch=x86": ",-tsc" }
+  },
+  "Denverton": {
+    "args": "-cpu Denverton",
+    "append": { "disableTSC&arch=x86": ",-tsc" }
+  },
+  "Dhyana": {
+    "args": "-cpu Dhyana",
+    "append": { "disableTSC&arch=x86": ",-tsc" }
+  },
+  "EPYC": {
+    "args": "-cpu EPYC",
+    "append": { "disableTSC&arch=x86": ",-tsc" }
+  },
+  "Haswell": {
+    "args": "-cpu Haswell",
+    "append": { "disableTSC&arch=x86": ",-tsc" }
+  },
+  "IvyBridge": {
+    "args": "-cpu IvyBridge",
+    "append": { "disableTSC&arch=x86": ",-tsc" }
+  },
+  "KnightsMill": {
+    "args": "-cpu KnightsMill",
+    "append": { "disableTSC&arch=x86": ",-tsc" }
+  },
+  "kvm32": {
+    "args": "-cpu kvm32",
+    "append": { "disableTSC&arch=x86": ",-tsc" }
+  },
+  "kvm64": {
+    "args": "-cpu kvm64",
+    "append": { "disableTSC&arch=x86": ",-tsc" }
+  },
+  "max": {
+    "args": "-cpu max",
+    "append": { "disableTSC&arch=x86": ",-tsc" }
+  },
+  "n270": {
+    "args": "-cpu n270",
+    "append": { "disableTSC&arch=x86": ",-tsc" }
+  },
+  "Nehalem": {
+    "args": "-cpu Nehalem",
+    "append": { "disableTSC&arch=x86": ",-tsc" }
+  },
+  "Opteron_G1": {
+    "args": "-cpu Opteron_G1",
+    "append": { "disableTSC&arch=x86": ",-tsc" }
+  },
+  "Opteron_G2": {
+    "args": "-cpu Opteron_G2",
+    "append": { "disableTSC&arch=x86": ",-tsc" }
+  },
+  "Opteron_G3": {
+    "args": "-cpu Opteron_G3",
+    "append": { "disableTSC&arch=x86": ",-tsc" }
+  },
+  "Opteron_G4": {
+    "args": "-cpu Opteron_G4",
+    "append": { "disableTSC&arch=x86": ",-tsc" }
+  },
+  "Opteron_G5": {
+    "args": "-cpu Opteron_G5",
+    "append": { "disableTSC&arch=x86": ",-tsc" }
+  },
+  "Penryn": {
+    "args": "-cpu Penryn",
+    "append": { "disableTSC&arch=x86": ",-tsc" }
+  },
+  "pentium": {
+    "args": "-cpu pentium",
+    "append": { "disableTSC&arch=x86": ",-tsc" }
+  },
+  "pentium2": {
+    "args": "-cpu pentium2",
+    "append": { "disableTSC&arch=x86": ",-tsc" }
+  },
+  "pentium3": {
+    "args": "-cpu pentium3",
+    "append": { "disableTSC&arch=x86": ",-tsc" }
+  },
+  "phenom": {
+    "args": "-cpu phenom",
+    "append": { "disableTSC&arch=x86": ",-tsc" }
+  },
+  "qemu32": {
+    "args": "-cpu qemu32",
+    "append": { "disableTSC&arch=x86": ",-tsc" }
+  },
+  "qemu64": {
+    "args": "-cpu qemu64",
+    "append": { "disableTSC&arch=x86": ",-tsc" }
+  },
+  "SandyBridge": {
+    "args": "-cpu SandyBridge",
+    "append": { "disableTSC&arch=x86": ",-tsc" }
+  },
+  "Snowridge": {
+    "args": "-cpu Snowridge",
+    "append": { "disableTSC&arch=x86": ",-tsc" }
+  },
+  "Westmere": {
+    "args": "-cpu Westmere",
+    "append": { "disableTSC&arch=x86": ",-tsc" }
+  },
+  "host": {
+    "args": "-cpu host",
+    "append": { "disableTSC&arch=x86": ",-tsc" }
+  }
 }

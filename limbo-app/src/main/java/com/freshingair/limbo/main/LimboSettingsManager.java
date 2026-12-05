@@ -42,6 +42,7 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import com.freshingair.limbo.R;
+import com.freshingair.limbo.machine.DxvkVersions;
 import com.freshingair.limbo.network.NetworkUtils;
 import com.freshingair.limbo.toast.ToastUtils;
 
@@ -93,6 +94,22 @@ public class LimboSettingsManager extends PreferenceActivity {
     public static boolean getGtkShowMenubar(Context context) {
         SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(context);
         return prefs.getBoolean("gtkShowMenubar", false);
+    }
+
+    /**
+     * vmvga 3D 后端使用的 DXVK 版本（对应 jni/Makefile 的 DXVK_VERSIONS）。
+     * 默认 2.7.1；空串或 "auto" 表示用引擎里的默认构建。
+     */
+    public static String getDxvkVersion(Context context) {
+        SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(context);
+        return prefs.getString("dxvkVersion", DxvkVersions.DEFAULT);
+    }
+
+    public static void setDxvkVersion(Context context, String value) {
+        SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(context);
+        SharedPreferences.Editor edit = prefs.edit();
+        edit.putString("dxvkVersion", value == null ? DxvkVersions.DEFAULT : value);
+        edit.apply();
     }
 
     // updates

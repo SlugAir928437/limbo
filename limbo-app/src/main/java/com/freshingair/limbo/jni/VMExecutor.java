@@ -36,6 +36,7 @@ import com.freshingair.limbo.R;
 import com.freshingair.limbo.files.FileUtils;
 import com.freshingair.limbo.machine.ArchDefinitions;
 import com.freshingair.limbo.machine.DeviceOptions;
+import com.freshingair.limbo.machine.DxvkVersions;
 import com.freshingair.limbo.machine.Machine;
 import com.freshingair.limbo.machine.MachineAction;
 import com.freshingair.limbo.machine.MachineController;
@@ -1295,6 +1296,22 @@ public class VMExecutor extends MachineExecutor {
             return;
         }
         args += DeviceOptions.appendFor(context, DeviceOptions.vgaFile(), vga);
+        // DXVK 版本（设置页的“DXVK 版本”）：只有 vmvga 认这个属性。
+        // 关掉 3D 的 vmvga-2d 不加，免得命令行里出现无意义的版本号。
+        if (args.contains("-device vmvga") && !args.contains("3d=off")
+                && !args.contains("dxvk-version=")) {
+            String dxvkVersion = LimboSettingsManager.getDxvkVersion(context);
+            if (DxvkVersions.isExplicit(dxvkVersion)
+                    && !DxvkVersions.sonameSuffix(dxvkVersion).isEmpty()) {
+                args = args.replace("-device vmvga",
+                        "-device vmvga,dxvk-version=" + dxvkVersion);
+                if (Config.debug) {
+                    Log.d(TAG, "VMVGA: requesting DXVK " + dxvkVersion
+                            + " (libdxvk_d3d9_"
+                            + DxvkVersions.sonameSuffix(dxvkVersion) + ".so)");
+                }
+            }
+        }
         // Debug 构建自动打开 vmvga 的设备级调试轨迹（VMVGA-* 行），
         // 便于排查 Win7/VMware 驱动下的黑屏问题；Release 保持静默。
         if (Config.debug && args.contains("-device vmvga")

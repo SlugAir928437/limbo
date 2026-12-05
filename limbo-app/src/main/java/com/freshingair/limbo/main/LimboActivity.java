@@ -56,6 +56,7 @@ import com.freshingair.limbo.keyboard.KeyboardUtils;
 import com.freshingair.limbo.log.Logger;
 import com.freshingair.limbo.machine.ArchDefinitions;
 import com.freshingair.limbo.machine.BIOSImporter;
+import com.freshingair.limbo.machine.DxvkVersions;
 import com.freshingair.limbo.machine.Machine;
 import com.freshingair.limbo.machine.Machine.FileType;
 import com.freshingair.limbo.machine.MachineAction;
@@ -955,6 +956,7 @@ public class LimboActivity extends AppCompatActivity implements
         populateNet();
         populateNetDevices(null);
         populateVGA();
+        populateDxvkVersions();
         populateSoundcardConfig();
         populateUI();
         populateKeyboardLayout();
@@ -1132,6 +1134,20 @@ public class LimboActivity extends AppCompatActivity implements
         ArrayList<String> arrList = ArchDefinitions.getVGAValues(this);
         uiState.setVgaOptions(arrList);
         uiState.setVgaSel(0);
+    }
+
+    /**
+     * vmvga 3D 后端可选的 DXVK 版本（与 jni/Makefile 的 DXVK_VERSIONS 对应），
+     * 默认取设置里的值，未设置时是 DxvkVersions.DEFAULT（2.7.1）。
+     */
+    private void populateDxvkVersions() {
+        ArrayList<String> arrList = new ArrayList<>();
+        for (String version : DxvkVersions.OPTIONS) {
+            arrList.add(version);
+        }
+        uiState.setDxvkOptions(arrList);
+        uiState.setDxvkSel(Math.max(arrList.indexOf(LimboSettingsManager.getDxvkVersion(this)), 0));
+        uiState.setDxvkEnabled(true);
     }
 
     private void populateKeyboardLayout() {
@@ -1371,6 +1387,8 @@ public class LimboActivity extends AppCompatActivity implements
                 idx -> uiState.setNetSel(idx));
         setSpinnerSel(uiState.getVgaOptions(), getMachine() != null ? getMachine().getVga() : null,
                 idx -> uiState.setVgaSel(idx));
+        setSpinnerSel(uiState.getDxvkOptions(), LimboSettingsManager.getDxvkVersion(this),
+                idx -> uiState.setDxvkSel(idx));
         setSpinnerSel(uiState.getSoundOptions(), getMachine() != null ? getMachine().getSoundCard() : null,
                 idx -> uiState.setSoundSel(idx));
         setSpinnerSel(uiState.getUiOptions(), getMachine() != null ? getMachine().getUI() : "SDL",
@@ -1552,8 +1570,16 @@ public class LimboActivity extends AppCompatActivity implements
                 vga = "std";
             }
         }
+        String summary = "Video Card: " + vga;
+        // vmvga 才有 DXVK 版本可挑；把当前选择带进摘要，省得进设置再确认一次。
+        if (vga != null && vga.startsWith("vmvga")) {
+            String dxvkVersion = LimboSettingsManager.getDxvkVersion(this);
+            if (DxvkVersions.isExplicit(dxvkVersion)) {
+                summary += ", DXVK: " + dxvkVersion;
+            }
+        }
         uiState.setGraphicsSummary(clear || getMachine() == null || uiState.getMachineSel() < 2
-                ? "" : "Video Card: " + vga);
+                ? "" : summary);
     }
 
     public void updateAudioSummary(boolean clear) {
@@ -3284,6 +3310,19 @@ public class LimboActivity extends AppCompatActivity implements
             return;
         uiState.setVgaSel(index);
         notifyFieldChange(MachineProperty.VGA, uiState.getVgaOptions().get(index));
+    }
+
+    /**
+     * DXVK 版本是引擎级设置（全局 SharedPreferences），不写进单台机器，
+     * 下次启动任何 vmvga 虚拟机时由 VMExecutor 拼进 -device vmvga,dxvk-version=。
+     */
+    @Override
+    public void onDxvkVersionSelected(int index) {
+        if (index < 0 || index >= uiState.getDxvkOptions().size())
+            return;
+        uiState.setDxvkSel(index);
+        LimboSettingsManager.setDxvkVersion(this, uiState.getDxvkOptions().get(index));
+        updateGraphicsSummary(false);
     }
 
     @Override

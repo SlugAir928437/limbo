@@ -1488,33 +1488,40 @@ fetch-qemu:
 	echo ">> qemu 就绪（补丁已包含在源码里）"
 
 # ---------------------------------------------------------------------------
-# DXVK Native（vmvga 的 D3D9/D3D11 渲染后端）
+# DXVK Native（vmvga 的 D3D9/D3D11 渲染后端）—— 支持一次构建多个版本
 #   * 源码：doitsujin/dxvk（native 构建，含 Vulkan-Headers / SPIRV-Headers /
-#     libdisplay-info 子模块）。
+#     libdisplay-info 子模块）。每个版本一棵独立源码树：
+#         $(LIMBO_JNI_ROOT)/dxvk/<version>
+#     构建目录 <src>/build-<abi>，版本之间互不干扰。
 #   * 只编译 SDL2 WSI：这些 SDL 符号由 QEMU 的 vmvga shim 在运行时提供，编译期
 #     只需要 SDL2 头文件，所以生成一个只带 Cflags 的 sdl2.pc，避免交叉链接宿主
 #     的 SDL2。
 #   * APK 只能打包 lib*.so：config-dxvk 会把 meson.build 里的 so 版本后缀清空，
 #     让 SONAME / DT_NEEDED 都是 libdxvk_*.so，避免带 .so.0 的文件无法进 APK。
+#   * 多版本产物按版本号后缀命名（1.10.3 -> libdxvk_d3d9_1103.so），由 vmvga
+#     的 dxvk-version 属性在运行时挑选：
+#         -device vmvga,dxvk-version=1.10.3
+#     DXVK_DEFAULT_VERSION 的产物会再拷一份成不带后缀的 libdxvk_d3d9.so，
+#     作为没指定版本（或指定了 APK 里没有的版本）时的默认构建。
+#   * 注意：上游只有 2.7.0 及以后的版本带 native（SDL2 WSI）构建选项，更老的
+#     版本（如 1.10.3）没有 ELF 形式的 libdxvk_d3d9.so，会在 config 阶段被跳过
+#     并给出提示，不会让整个构建失败。
 # 开关：USE_DXVK（默认 true）；USE_SDL=false 或 IA64 客户机时自动关闭。
+# 用法：
+#   make dxvk                                  # 只构建 DXVK_VERSIONS 的默认值
+#   make dxvk DXVK_VERSIONS="2.7.1 1.10.3"    # 多版本（第一个是默认构建）
 # ---------------------------------------------------------------------------
 DXVK_URL      ?= https://github.com/doitsujin/dxvk.git
 DXVK_TAG      ?= v2.7.1
+# 要构建的版本列表（不带 v 前缀），第一个是默认构建。
+DXVK_VERSIONS        ?= $(patsubst v%,%,$(DXVK_TAG))
+DXVK_DEFAULT_VERSION ?= $(firstword $(DXVK_VERSIONS))
 # vmvga 从不 Present D3D9 的隐式 swapchain；Android Vulkan 驱动（如 Mali）
 # 没有 VK_EXT_headless_surface，若照常创建会直接导致 D3D9 设备创建失败。
 # 补丁让 D3D9 在 DXVK_HEADLESS_SWAPCHAIN=1 时跳过隐式 swapchain。
 DXVK_SWAPCHAIN_PATCH := $(LIMBO_JNI_ROOT)/patches/dxvk-headless-swapchain.patch
-DXVK_PATCH_APPLY = \
-	if git -C "$(DXVK_SRC)" apply --check "$(DXVK_SWAPCHAIN_PATCH)" 2>/dev/null; then \
-		echo ">> dxvk: 应用 headless swapchain 补丁"; \
-		git -C "$(DXVK_SRC)" apply "$(DXVK_SWAPCHAIN_PATCH)" || exit 1; \
-	else \
-		echo ">> dxvk: headless swapchain 补丁已应用，跳过"; \
-	fi
-DXVK_SRC       := $(LIMBO_JNI_ROOT)/dxvk
-DXVK_BUILD     := $(DXVK_SRC)/build-$(APP_ABI)
-DXVK_CROSS     := $(DXVK_SRC)/android-$(APP_ABI).ini
-DXVK_PC_DIR    := $(DXVK_SRC)/android-pc
+DXVK_SRC_ROOT  := $(LIMBO_JNI_ROOT)/dxvk
+DXVK_PC_DIR    := $(DXVK_SRC_ROOT)/android-pc
 DXVK_PC_MESON  := $(if $(filter arm64-v8a,$(APP_ABI)),aarch64,$(if $(filter armeabi-v7a,$(APP_ABI)),arm,$(if $(filter x86,$(APP_ABI)),x86,x86_64)))
 DXVK_TRIPLE    := $(TARGET_PREFIX)$(NDK_PLATFORM_API)
 DXVK_OUT_DIR   := $(NDK_PROJECT_PATH)/jniLibs/$(APP_ABI_DIR)
@@ -1522,15 +1529,24 @@ DXVK_OUT_DIR   := $(NDK_PROJECT_PATH)/jniLibs/$(APP_ABI_DIR)
 fetch-dxvk:
 	@if [ "$(DXVK_ENABLED)" != "true" ]; then \
 		echo ">> USE_DXVK=$(USE_DXVK) USE_SDL=$(USE_SDL)：跳过 DXVK"; \
-	elif [ ! -f "$(DXVK_SRC)/meson.build" ]; then \
-		echo ">> GET dxvk $(DXVK_TAG)"; \
-		rm -rf "$(DXVK_SRC)"; \
-		git clone --depth 1 --branch $(DXVK_TAG) --single-branch \
-			--recurse-submodules --shallow-submodules $(DXVK_URL) "$(DXVK_SRC)"; \
-	else \
-		echo ">> dxvk 已存在，更新子模块"; \
-		git -C "$(DXVK_SRC)" submodule update --init --recursive --depth 1; \
-	fi
+		exit 0; \
+	fi; \
+	for v in $(DXVK_VERSIONS); do \
+		src="$(DXVK_SRC_ROOT)/$$v"; \
+		if [ -f "$$src/meson.build" ]; then \
+			echo ">> dxvk $$v 已存在，更新子模块"; \
+			git -C "$$src" submodule update --init --recursive --depth 1 || exit 1; \
+		else \
+			echo ">> GET dxvk v$$v"; \
+			rm -rf "$$src"; \
+			git clone --depth 1 --branch "v$$v" --single-branch \
+				--recurse-submodules --shallow-submodules \
+				"$(DXVK_URL)" "$$src" || exit 1; \
+		fi; \
+		if ! grep -q 'native_sdl2' "$$src/meson_options.txt" 2>/dev/null; then \
+			echo ">> dxvk $$v：该版本没有 native（SDL2 WSI）构建选项，config 阶段会跳过" >&2; \
+		fi; \
+	done
 
 config-dxvk:
 	@if [ "$(DXVK_ENABLED)" != "true" ]; then \
@@ -1546,54 +1562,94 @@ config-dxvk:
 		'Version: 2.30.0' \
 		'Cflags: -I$${includedir}' \
 		'Libs:' > "$(DXVK_PC_DIR)/sdl2.pc"; \
-	printf '%s\n' \
-		'[binaries]' \
-		"c = '$(TOOLCHAIN_CLANG_PREFIX)/clang'" \
-		"cpp = '$(TOOLCHAIN_CLANG_PREFIX)/clang++'" \
-		"ar = '$(TOOLCHAIN_CLANG_PREFIX)/llvm-ar'" \
-		"strip = '$(TOOLCHAIN_CLANG_PREFIX)/llvm-strip'" \
-		"ranlib = '$(TOOLCHAIN_CLANG_PREFIX)/llvm-ranlib'" \
-		"pkgconfig = 'pkg-config'" \
-		'' \
-		'[host_machine]' \
-		"system = 'linux'" \
-		"cpu_family = '$(DXVK_PC_MESON)'" \
-		"cpu = '$(DXVK_PC_MESON)'" \
-		"endian = 'little'" \
-		'' \
-		'[properties]' \
-		'needs_exe_wrapper = true' \
-		'' \
-		'[built-in options]' \
-		"c_args = ['--target=$(DXVK_TRIPLE)']" \
-		"cpp_args = ['--target=$(DXVK_TRIPLE)']" \
-		"c_link_args = ['--target=$(DXVK_TRIPLE)', '-static-libstdc++']" \
-		"cpp_link_args = ['--target=$(DXVK_TRIPLE)', '-static-libstdc++']" \
-		> "$(DXVK_CROSS)"; \
-	sed -i "s|^  dxvk_so_version = {'version': .*}|  dxvk_so_version = {}|" \
-		"$(DXVK_SRC)/meson.build"; \
-	$(DXVK_PATCH_APPLY) ; \
-	reconfigure=; [ -d "$(DXVK_BUILD)" ] && reconfigure=--reconfigure; \
-	PKG_CONFIG_LIBDIR="$(DXVK_PC_DIR)" PKG_CONFIG_PATH="$(DXVK_PC_DIR)" \
-		meson setup $$reconfigure "$(DXVK_BUILD)" "$(DXVK_SRC)" \
-		--cross-file "$(DXVK_CROSS)" --buildtype release \
-		-Dnative_sdl2=enabled -Dnative_sdl3=disabled -Dnative_glfw=disabled \
-		-Denable_d3d8=false
+	for v in $(DXVK_VERSIONS); do \
+		src="$(DXVK_SRC_ROOT)/$$v"; \
+		build="$$src/build-$(APP_ABI)"; \
+		cross="$$src/android-$(APP_ABI).ini"; \
+		if [ ! -f "$$src/meson.build" ]; then \
+			echo ">> dxvk $$v：源码缺失（先 make fetch-dxvk），跳过"; \
+			continue; \
+		fi; \
+		if ! grep -q 'native_sdl2' "$$src/meson_options.txt" 2>/dev/null; then \
+			echo ">> dxvk $$v：上游没有 native 构建选项，跳过（需要移植 dxvk-native）" >&2; \
+			continue; \
+		fi; \
+		printf '%s\n' \
+			'[binaries]' \
+			"c = '$(TOOLCHAIN_CLANG_PREFIX)/clang'" \
+			"cpp = '$(TOOLCHAIN_CLANG_PREFIX)/clang++'" \
+			"ar = '$(TOOLCHAIN_CLANG_PREFIX)/llvm-ar'" \
+			"strip = '$(TOOLCHAIN_CLANG_PREFIX)/llvm-strip'" \
+			"ranlib = '$(TOOLCHAIN_CLANG_PREFIX)/llvm-ranlib'" \
+			"pkgconfig = 'pkg-config'" \
+			'' \
+			'[host_machine]' \
+			"system = 'linux'" \
+			"cpu_family = '$(DXVK_PC_MESON)'" \
+			"cpu = '$(DXVK_PC_MESON)'" \
+			"endian = 'little'" \
+			'' \
+			'[properties]' \
+			'needs_exe_wrapper = true' \
+			'' \
+			'[built-in options]' \
+			"c_args = ['--target=$(DXVK_TRIPLE)']" \
+			"cpp_args = ['--target=$(DXVK_TRIPLE)']" \
+			"c_link_args = ['--target=$(DXVK_TRIPLE)', '-static-libstdc++']" \
+			"cpp_link_args = ['--target=$(DXVK_TRIPLE)', '-static-libstdc++']" \
+			> "$$cross"; \
+		sed -i "s|^  dxvk_so_version = {'version': .*}|  dxvk_so_version = {}|" \
+			"$$src/meson.build"; \
+		if git -C "$$src" apply --check "$(DXVK_SWAPCHAIN_PATCH)" 2>/dev/null; then \
+			echo ">> dxvk $$v：应用 headless swapchain 补丁"; \
+			git -C "$$src" apply "$(DXVK_SWAPCHAIN_PATCH)" || exit 1; \
+		else \
+			echo ">> dxvk $$v：headless swapchain 补丁已应用或版本不适用，跳过"; \
+		fi; \
+		reconfigure=; [ -d "$$build" ] && reconfigure=--reconfigure; \
+		PKG_CONFIG_LIBDIR="$(DXVK_PC_DIR)" PKG_CONFIG_PATH="$(DXVK_PC_DIR)" \
+			meson setup $$reconfigure "$$build" "$$src" \
+			--cross-file "$$cross" --buildtype release \
+			-Dnative_sdl2=enabled -Dnative_sdl3=disabled -Dnative_glfw=disabled \
+			-Denable_d3d8=false || exit 1; \
+	done
 
 dxvk:
 	@if [ "$(DXVK_ENABLED)" != "true" ]; then \
 		echo ">> USE_DXVK=$(USE_DXVK) USE_SDL=$(USE_SDL)：跳过 DXVK 构建"; exit 0; \
 	fi; \
-	ninja -C "$(DXVK_BUILD)" && \
-	mkdir -p "$(DXVK_OUT_DIR)" && \
-	for lib in d3d9 d3d11 dxgi; do \
-		cp -Lf "$(DXVK_BUILD)/src/$$lib/libdxvk_$$lib.so" \
-			"$(DXVK_OUT_DIR)/libdxvk_$$lib.so" || exit 1; \
-		$(STRIP) "$(DXVK_OUT_DIR)/libdxvk_$$lib.so"; \
-	done
+	mkdir -p "$(DXVK_OUT_DIR)"; \
+	for v in $(DXVK_VERSIONS); do \
+		src="$(DXVK_SRC_ROOT)/$$v"; \
+		build="$$src/build-$(APP_ABI)"; \
+		if [ ! -d "$$build" ]; then \
+			echo ">> dxvk $$v：未配置（config 阶段被跳过？），跳过构建"; \
+			continue; \
+		fi; \
+		suffix=$$(echo "$$v" | tr -d '.'); \
+		echo ">> dxvk $$v -> libdxvk_<lib>_$$suffix.so"; \
+		ninja -C "$$build" || exit 1; \
+		for lib in d3d9 d3d11 dxgi; do \
+			cp -Lf "$$build/src/$$lib/libdxvk_$$lib.so" \
+				"$(DXVK_OUT_DIR)/libdxvk_$${lib}_$$suffix.so" || exit 1; \
+			$(STRIP) "$(DXVK_OUT_DIR)/libdxvk_$${lib}_$$suffix.so"; \
+		done; \
+	done; \
+	defsuffix=$$(echo "$(DXVK_DEFAULT_VERSION)" | tr -d '.'); \
+	if [ -f "$(DXVK_OUT_DIR)/libdxvk_d3d9_$$defsuffix.so" ]; then \
+		echo ">> dxvk 默认构建 $(DXVK_DEFAULT_VERSION) -> libdxvk_*.so"; \
+		for lib in d3d9 d3d11 dxgi; do \
+			cp -Lf "$(DXVK_OUT_DIR)/libdxvk_$${lib}_$$defsuffix.so" \
+				"$(DXVK_OUT_DIR)/libdxvk_$$lib.so" || exit 1; \
+		done; \
+	else \
+		echo ">> dxvk：默认构建 $(DXVK_DEFAULT_VERSION) 没有产物，未生成 libdxvk_*.so" >&2; \
+	fi
 
 clean-dxvk:
-	-rm -rf "$(DXVK_BUILD)"
+	-@for v in $(DXVK_VERSIONS); do \
+		rm -rf "$(DXVK_SRC_ROOT)/$$v/build-$(APP_ABI)"; \
+	done
 
 fetch-gtk4android:
 	@if [ ! -d "$(LIMBO_JNI_ROOT)/gtk4android/.git" ]; then \

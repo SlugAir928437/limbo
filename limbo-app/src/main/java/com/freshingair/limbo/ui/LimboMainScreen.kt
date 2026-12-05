@@ -81,6 +81,7 @@ interface LimboUiCallbacks {
 
     // graphics
     fun onVgaSelected(index: Int)
+    fun onDxvkVersionSelected(index: Int)
 
     // audio
     fun onSoundSelected(index: Int)
@@ -367,6 +368,16 @@ fun LimboMainScreen(
                         selectedIndex = state.vgaSel,
                         enabled = state.vgaEnabled,
                         onSelected = { callbacks.onVgaSelected(it) }
+                    )
+                    // DXVK 版本只在 vmvga（含 vmvga-dxvk-*）下有意义，其它显卡
+                    // 仍然显示但不生效，避免切显卡时选项突然消失。
+                    LimboDropdown(
+                        title = stringResource(R.string.label_dxvk_version),
+                        iconRes = R.drawable.screen,
+                        options = state.dxvkOptions,
+                        selectedIndex = state.dxvkSel,
+                        enabled = state.dxvkEnabled,
+                        onSelected = { callbacks.onDxvkVersionSelected(it) }
                     )
                 }
             }

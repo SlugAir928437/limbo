@@ -139,6 +139,10 @@ class LimboUiState {
     var vgaOptions by mutableStateOf(listOf<String>())
     var vgaSel by mutableStateOf(0)
     var vgaEnabled by mutableStateOf(true)
+    // DXVK version used by the vmvga 3D backend (engine-wide setting)
+    var dxvkOptions by mutableStateOf(listOf<String>())
+    var dxvkSel by mutableStateOf(0)
+    var dxvkEnabled by mutableStateOf(true)
 
     // audio section
     var soundOptions by mutableStateOf(listOf<String>())

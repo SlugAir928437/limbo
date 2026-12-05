@@ -313,6 +313,7 @@
     <string name="label_host_forward">主机转发：</string>
     <string name="title_graphics">图形</string>
     <string name="label_video_display">视频显示：</string>
+    <string name="label_dxvk_version">DXVK 版本：</string>
     <string name="title_board">主板</string>
     <string name="label_machine_type">机型：</string>
     <string name="help">帮助</string>

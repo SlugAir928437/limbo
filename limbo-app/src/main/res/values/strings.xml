@@ -314,6 +314,7 @@
     <string name="label_host_forward">Host Forward: </string>
     <string name="title_graphics">Graphics</string>
     <string name="label_video_display">Video Display: </string>
+    <string name="label_dxvk_version">DXVK version: </string>
     <string name="title_board">Board</string>
     <string name="label_machine_type">Machine Type:</string>
     <string name="help">Help</string>

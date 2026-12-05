@@ -1295,6 +1295,12 @@ public class VMExecutor extends MachineExecutor {
             return;
         }
         args += DeviceOptions.appendFor(context, DeviceOptions.vgaFile(), vga);
+        // Debug 构建自动打开 vmvga 的设备级调试轨迹（VMVGA-* 行），
+        // 便于排查 Win7/VMware 驱动下的黑屏问题；Release 保持静默。
+        if (Config.debug && args.contains("-device vmvga")
+                && !args.contains("debug=on")) {
+            args = args.replace("-device vmvga", "-device vmvga,debug=on");
+        }
         addArgs(paramsList, args);
     }
 

@@ -52,6 +52,19 @@ SDL2 显示 + QEMU 本体，产物落在 `limbo-app/src/main/obj/local/<abi>/`�
 | 链接命令太长时 ninja 用 response file，rsp 里的 `/j/...` 路径不会被 MSYS 转换，原生 clang 找不到库 | `android-qemu-config.mak` 在配置完成后删掉 `build.ninja` 里的 `rspfile` 规则，让命令行直接展开 |
 | meson 找 zlib 时可能命中宿主 `C:/msys64/usr/lib/libz.a`（x86_64 归档） | 同上，配置前在 `obj/local/<abi>/pkgconfig` 写一份指向 NDK sysroot 的 `zlib.pc` |
 | AGL 显示后端硬开时需要 epoxy/EGL（`AGL display backend requires epoxy/EGL (opengl)`） | `Makefile` 里 `USE_AGL` 跟随 `USE_VIRGL`，最小构建自动 `-Dagl=disabled` |
+| `gclient sync` 报 `Failed to bootstrap depot_tools. Git was not found in PATH.` | depot_tools 的 `bootstrap/bootstrap.py` 只认 Windows 原生 git（`<root>/cmd/git.exe`）或 MSYS2 的 `ucrt64/clang64/clangarm64` 子系统 git，MSYS2 自带的 `/usr/bin/git` 它不认。`Makefile` 用 `scripts/msys2/detect-depot-git.sh` 找出来并追加到 depot_tools 的 PATH 前面；也可用 `ANGLE_DEPOT_GIT_DIR=/j/Git/cmd` 手动指定 |
+
+### ANGLE / depot_tools 特别注意
+
+- Windows 上必须有一个 **depot_tools 认得的 git**：装 Git for Windows（`<root>\cmd\git.exe`）
+  或 `pacman -S mingw-w64-ucrt-x86_64-git`，并让它出现在 `PATH` 里。
+  只装 MSYS2 默认的 `/usr/bin/git` 不够。
+- 本机做法：`J:\Git\cmd` 已追加进 MSYS2 的 `PATH`（`/etc/profile.d/git-for-windows.sh`），
+  所以 `where git` 能看到 `J:\Git\cmd\git.exe`。
+- `gclient` 只需要 git + python3；`gn gen` 之后的 `ninja` 还要 **MSVC**：
+  ANGLE 的 `angle_shader_translator` 等宿主工具要用 Visual Studio 编，
+  没装 VS Build Tools 时会在 `gn gen`/`ninja` 阶段报找不到 Visual Studio。
+- 想跳过整条 ANGLE 链路就用 `USE_ANGLE=false`（`build.sh` 的默认值）。
 
 ## 5. 目前还没在 Windows 上打通的部分
 

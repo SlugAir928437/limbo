@@ -974,6 +974,18 @@ clean-mesa:
 #     避免新增告警直接中断构建。
 ANGLE_GN_ARGS = is_debug=false target_os="android" target_cpu="$(ANGLE_TARGET_CPU)" is_component_build=false use_remoteexec=false angle_enable_vulkan=true angle_enable_swiftshader=false treat_warnings_as_errors=false
 
+# depot_tools 的引导脚本（bootstrap/bootstrap.py 的 search_win_git_directory）
+# 只接受两种 git：Git for Windows 的 <root>/cmd/git.exe，或 MSYS2 现代子系统
+# ucrt64/clang64/clangarm64 的 git。MSYS2 自带的 /usr/bin/git 属于 msys 子系统，
+# 它明确不认，于是在 update_depot_tools -> bootstrap_python3 这一步直接失败：
+#   ERROR:root:Failed to bootstrap depot_tools.
+#   Git was not found in PATH. Have you installed it?
+# gclient 连参数都没解析就退出，fetch-angle 整个报错。
+# 这里用 scripts/msys2/detect-depot-git.sh 找出一个它认得的 git 目录，追加到
+# depot_tools 前面；非 Windows 或找不到时该变量为空，行为与原来完全一致。
+ANGLE_DEPOT_GIT_DIR := $(shell $(SHELL) $(LIMBO_JNI_ROOT)/scripts/msys2/detect-depot-git.sh 2>/dev/null)
+ANGLE_DEPOT_PATH := $(ANGLE_DEPOT_TOOLS)$(if $(ANGLE_DEPOT_GIT_DIR),:$(ANGLE_DEPOT_GIT_DIR))
+
 config-angle: ndk
 	@if [ "$(USE_ANGLE)" != "true" ]; then \
 		echo ">> USE_ANGLE=$(USE_ANGLE)，跳过 ANGLE 配置"; \
@@ -985,7 +997,7 @@ config-angle: ndk
 		echo ">> ANGLE GN 配置（target_cpu=$(ANGLE_TARGET_CPU), $(APP_ABI)）"; \
 		rm -rf "$(ANGLE_BUILD_DIR)" "$(ANGLE_INSTALL_DIR)"; \
 		mkdir -p "$(ANGLE_INSTALL_DIR)/lib"; \
-		cd "$(ANGLE_SRC_DIR)" && PATH="$(ANGLE_DEPOT_TOOLS):$$PATH" \
+		cd "$(ANGLE_SRC_DIR)" && PATH="$(ANGLE_DEPOT_PATH):$$PATH" \
 			"$(ANGLE_DEPOT_TOOLS)/gn" gen "$(ANGLE_BUILD_DIR)" \
 			--args='$(ANGLE_GN_ARGS)' || { \
 				echo 'ERROR: gn gen 失败（检查上面的 GN 参数/DEPS 是否完整）'; exit 1; }; \
@@ -1043,7 +1055,7 @@ fetch-angle:
 			']' \
 			'target_os = ["android"]' \
 			> "$(ANGLE_GCLIENT_FILE)"; \
-		cd "$(LIMBO_JNI_ROOT)" && PATH="$(ANGLE_DEPOT_TOOLS):$$PATH" \
+		cd "$(LIMBO_JNI_ROOT)" && PATH="$(ANGLE_DEPOT_PATH):$$PATH" \
 			"$(ANGLE_DEPOT_TOOLS)/gclient" sync --no-history -j $(BUILD_THREADS) \
 			|| { echo 'ERROR: gclient sync 失败（ANGLE DEPS 没拉全）'; exit 1; }; \
 	fi

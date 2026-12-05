@@ -282,7 +282,7 @@ endif
 
 export
 
-.PHONY: limbo symbols clean-symbols clean distclean clean-ndk createdirs pkg-config-link clean-ffi clean-glib clean-qemu clean-pixman clean-slirp clean-spice clean-gtk clean-virgl clean-mesa ncat clean-ncat fetch fetch-glib fetch-libffi fetch-pixman fetch-sdl2 fetch-slirp fetch-openssl fetch-libjpeg fetch-spice-protocol fetch-spice fetch-qemu fetch-gtk4android fetch-virgl fetch-mesa config-virgl config-mesa virgl mesa edk2 fetch-edk2 clean-edk2 fetch-angle config-angle angle clean-angle
+.PHONY: limbo symbols clean-symbols clean distclean clean-ndk createdirs pkg-config-link clean-ffi clean-glib clean-qemu clean-pixman clean-slirp clean-spice clean-gtk clean-virgl clean-mesa ncat clean-ncat fetch fetch-glib fetch-libffi fetch-pixman fetch-sdl2 fetch-slirp fetch-openssl fetch-libjpeg fetch-spice-protocol fetch-spice fetch-qemu fetch-gtk4android fetch-virgl fetch-mesa fetch-dxvk config-virgl config-mesa virgl mesa config-dxvk dxvk clean-dxvk edk2 fetch-edk2 clean-edk2 fetch-angle config-angle angle clean-angle
 
 default: limbo
 	

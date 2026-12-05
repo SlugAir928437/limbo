@@ -14,6 +14,7 @@ spice-protocol
 virglrenderer
 mesa
 angle
+dxvk
 depot_tools
 
 # gclient 配置（fetch-angle 自动生成，solutions 指向 angle/）

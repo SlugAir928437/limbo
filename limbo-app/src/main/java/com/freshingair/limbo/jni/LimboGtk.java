@@ -64,10 +64,18 @@ public class LimboGtk {
             }
 
             File css = new File(cssDir, "gtk.css");
-            String cssText = "window, window.background, .background,\n"
+            // 背景刷黑只作用于窗口/显示区；文字颜色也只在这些黑底控件里固定为
+            // 白色。不要给 window 设 color：菜单栏（GtkPopoverMenuBar）继承
+            // window 的前景色，系统浅色模式下菜单栏背景是浅色，白字常态不可见、
+            // 只有悬停高亮时才显字。让菜单栏沿用主题前景色即可在明暗两种模式下
+            // 都可见。
+            String cssText = "window, window.background,\n"
                     + "notebook, notebook > stack, notebook > stack > box,\n"
                     + "drawingarea, glarea {\n"
                     + "  background-color: #000000;\n"
+                    + "}\n"
+                    + "notebook, notebook > stack, notebook > stack > box,\n"
+                    + "drawingarea, glarea {\n"
                     + "  color: #ffffff;\n"
                     + "}\n";
             byte[] bytes = cssText.getBytes(StandardCharsets.UTF_8);
@@ -82,12 +90,6 @@ public class LimboGtk {
             }
 
             Os.setenv("XDG_CONFIG_HOME", configDir.getAbsolutePath(), true);
-
-            // QEMU 画面和 window 背景都是黑色，上面的 CSS 又把文字固定成白色；
-            // 系统处于浅色模式时 GTK 用 Adwaita 浅色主题，菜单栏背景是浅色，
-            // 白字在常态下看不见、只有悬停高亮时才能看清。这里强制深色变体，
-            // 让菜单栏等控件统一使用深色背景，文字任何状态都可见。
-            Os.setenv("GTK_THEME", "Adwaita:dark", true);
         } catch (Throwable t) {
             Log.w(TAG, "Failed to install GTK black theme: " + t.getMessage());
         }

@@ -160,17 +160,15 @@ COPY_ROMS=-mkdir -p ../assets/roms && cp -rf ./qemu/pc-bios/*.rom \
 
 COPY_KEYMAPS=cp -rf ./qemu/pc-bios/keymaps ../assets/roms/
 
-# gettext 翻译文件：QEMU 在 gettext 启用后由 meson 的 i18n.gettext() 生成
-# qemu/build/po/<lang>.gmo（configure 默认在 build/ 子目录构建），这里
-# 转成 gettext 运行时的标准目录结构
-# assets/roms/locale/<lang>/LC_MESSAGES/qemu.mo。运行时 FileInstaller 随
-# roms 安装到基础目录，native 层再用 LIMBO_LOCALE_DIR 绑定给 gettext。
-COPY_QEMU_LOCALES=for f in ./qemu/build/po/*.gmo ./qemu/po/*/LC_MESSAGES/qemu.mo; do \
+# gettext 翻译文件：QEMU 在 gettext 启用后由 meson 的 i18n.gettext() 生成，
+# 形式是 qemu/build/po/<lang>/LC_MESSAGES/qemu.mo（configure 默认在 ./build
+# 子目录构建）。这里复制成 assets/roms/locale/<lang>/LC_MESSAGES/qemu.mo，
+# 运行时 FileInstaller 随 roms 安装到基础目录，native 层再用
+# LIMBO_LOCALE_DIR 绑定给 gettext。
+COPY_QEMU_LOCALES=for f in ./qemu/build/po/*/LC_MESSAGES/qemu.mo \
+                         ./qemu/po/*/LC_MESSAGES/qemu.mo; do \
     [ -f "$$f" ] || continue; \
-    case "$$f" in \
-        *.gmo) lang=$$(basename "$$f" .gmo) ;; \
-        *) lang=$$(basename "$$(dirname "$$(dirname "$$f")")") ;; \
-    esac; \
+    lang=$$(basename "$$(dirname "$$(dirname "$$f")")"); \
     mkdir -p "../assets/roms/locale/$$lang/LC_MESSAGES"; \
     cp -f "$$f" "../assets/roms/locale/$$lang/LC_MESSAGES/qemu.mo"; \
     echo ">> qemu locale: $$lang"; \

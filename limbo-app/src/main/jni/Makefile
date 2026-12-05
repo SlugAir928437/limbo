@@ -1500,6 +1500,17 @@ fetch-qemu:
 # ---------------------------------------------------------------------------
 DXVK_URL      ?= https://github.com/doitsujin/dxvk.git
 DXVK_TAG      ?= v2.7.1
+# vmvga 从不 Present D3D9 的隐式 swapchain；Android Vulkan 驱动（如 Mali）
+# 没有 VK_EXT_headless_surface，若照常创建会直接导致 D3D9 设备创建失败。
+# 补丁让 D3D9 在 DXVK_HEADLESS_SWAPCHAIN=1 时跳过隐式 swapchain。
+DXVK_SWAPCHAIN_PATCH := $(LIMBO_JNI_ROOT)/patches/dxvk-headless-swapchain.patch
+DXVK_PATCH_APPLY = \
+	if git -C "$(DXVK_SRC)" apply --check "$(DXVK_SWAPCHAIN_PATCH)" 2>/dev/null; then \
+		echo ">> dxvk: 应用 headless swapchain 补丁"; \
+		git -C "$(DXVK_SRC)" apply "$(DXVK_SWAPCHAIN_PATCH)" || exit 1; \
+	else \
+		echo ">> dxvk: headless swapchain 补丁已应用，跳过"; \
+	fi
 DXVK_SRC       := $(LIMBO_JNI_ROOT)/dxvk
 DXVK_BUILD     := $(DXVK_SRC)/build-$(APP_ABI)
 DXVK_CROSS     := $(DXVK_SRC)/android-$(APP_ABI).ini
@@ -1561,6 +1572,7 @@ config-dxvk:
 		> "$(DXVK_CROSS)"; \
 	sed -i "s|^  dxvk_so_version = {'version': .*}|  dxvk_so_version = {}|" \
 		"$(DXVK_SRC)/meson.build"; \
+	$(DXVK_PATCH_APPLY) ; \
 	reconfigure=; [ -d "$(DXVK_BUILD)" ] && reconfigure=--reconfigure; \
 	PKG_CONFIG_LIBDIR="$(DXVK_PC_DIR)" PKG_CONFIG_PATH="$(DXVK_PC_DIR)" \
 		meson setup $$reconfigure "$(DXVK_BUILD)" "$(DXVK_SRC)" \

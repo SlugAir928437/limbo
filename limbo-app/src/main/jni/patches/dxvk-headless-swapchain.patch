@@ -1,0 +1,50 @@
+diff --git a/src/d3d9/d3d9_device.cpp b/src/d3d9/d3d9_device.cpp
+index 42b51a9..a161382 100644
+--- a/src/d3d9/d3d9_device.cpp
++++ b/src/d3d9/d3d9_device.cpp
+@@ -22,6 +22,7 @@
+ 
+ #include "../util/util_bit.h"
+ #include "../util/util_math.h"
++#include "../util/util_env.h"
+ 
+ #include "d3d9_initializer.h"
+ 
+@@ -8718,12 +8719,18 @@ namespace dxvk {
+       }
+     }
+ 
++    /* vmvga renders offscreen and never presents the implicit swapchain.
++     * Creating it requires a WSI surface, which does not exist on hosts where
++     * the Vulkan driver lacks VK_EXT_headless_surface (e.g. Android). */
++    const bool headlessSwapchain =
++      env::getEnvVar("DXVK_HEADLESS_SWAPCHAIN") == "1";
++
+     if (m_implicitSwapchain != nullptr) {
+       HRESULT hr = m_implicitSwapchain->Reset(pPresentationParameters, pFullscreenDisplayMode);
+       if (FAILED(hr))
+         return hr;
+     }
+-    else {
++    else if (!headlessSwapchain) {
+       m_implicitSwapchain = new D3D9SwapChainEx(this, pPresentationParameters, pFullscreenDisplayMode, true);
+       m_mostRecentlyUsedSwapchain = m_implicitSwapchain.ptr();
+     }
+@@ -8755,13 +8762,15 @@ namespace dxvk {
+     }
+ 
+     if (!IsExtended()) {
+-      SetRenderTarget(0, m_implicitSwapchain->GetBackBuffer(0));
++      if (m_implicitSwapchain != nullptr)
++        SetRenderTarget(0, m_implicitSwapchain->GetBackBuffer(0));
+     } else {
+       // Extended devices will not reset the MinZ/MaxZ viewport values
+       const float MinZ = m_state.viewport.MinZ;
+       const float MaxZ = m_state.viewport.MaxZ;
+ 
+-      SetRenderTarget(0, m_implicitSwapchain->GetBackBuffer(0));
++      if (m_implicitSwapchain != nullptr)
++        SetRenderTarget(0, m_implicitSwapchain->GetBackBuffer(0));
+ 
+       // Previous MinZ/MaxZ values (saved above) need to be restored
+       m_state.viewport.MinZ = MinZ;

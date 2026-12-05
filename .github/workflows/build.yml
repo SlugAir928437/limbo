@@ -102,6 +102,12 @@ jobs:
       # libepoxy 的 EGL/GLES 入口切到 ANGLE（GLES -> Vulkan 转译）。
       # ia64 任务在 Makefile 里强制 USE_ANGLE=false（没有 virtio-gpu-gl-pci）。
       USE_ANGLE: ${{ github.event.inputs.use_angle || 'true' }}
+      # DXVK Native（vmvga 虚拟显卡的 D3D9/D3D11 -> Vulkan 后端）：默认【编译】。
+      # 源码由 `make fetch`（fetch-dxvk：doitsujin/dxvk v2.7.1 + 子模块）准备，
+      # config-dxvk / dxvk 产出 libdxvk_d3d9.so / libdxvk_d3d11.so /
+      # libdxvk_dxgi.so 落到 jniLibs 并随 APK 分发。USE_SDL=false 或 ia64 任务
+      # 由 Makefile 自动关闭。
+      USE_DXVK: 'true'
       # virglrenderer 需要 gtk4android 安装出来的 libepoxy（CONFIG_OPENGL），
       # 因此 USE_GTK=false 时把 VirGL 一起自动关掉，避免缺 epoxy 导致链接失败。
       USE_VIRGL: ${{ github.event.inputs.use_gtk == 'false' && 'false' || 'true' }}
@@ -363,6 +369,23 @@ jobs:
         run: |
           set -o pipefail
           make mesa 2>&1 | tee "$LOGDIR/16d-mesa.log"
+
+      # DXVK Native（vmvga 的 D3D9/D3D11 -> Vulkan）：源码/子模块由 fetch-dxvk
+      # 准备，config-dxvk 生成 Android 交叉文件 + 仅含头文件的 sdl2.pc 并执行
+      # meson setup；dxvk 执行 ninja，把 libdxvk_*.so 落到 jniLibs。
+      - name: 16e/22 配置 DXVK（make config-dxvk）
+        if: env.USE_DXVK == 'true' && env.BUILD_GUEST != 'ia64-softmmu'
+        working-directory: limbo-app/src/main/jni
+        run: |
+          set -o pipefail
+          make config-dxvk 2>&1 | tee "$LOGDIR/16e-config-dxvk.log"
+
+      - name: 16f/22 构建 DXVK（make dxvk）
+        if: env.USE_DXVK == 'true' && env.BUILD_GUEST != 'ia64-softmmu'
+        working-directory: limbo-app/src/main/jni
+        run: |
+          set -o pipefail
+          make dxvk 2>&1 | tee "$LOGDIR/16f-dxvk.log"
 
       - name: 17/22 配置 QEMU（make config-qemu）
         working-directory: limbo-app/src/main/jni

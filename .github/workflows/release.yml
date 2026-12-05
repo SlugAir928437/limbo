@@ -63,6 +63,10 @@ jobs:
       # 准备，这里执行 gn gen 与 ninja，产物随 APK 打包供运行时把 libepoxy 的
       # EGL/GLES 入口切到 ANGLE（GLES -> Vulkan）。ia64 任务由 Makefile 强制关闭。
       USE_ANGLE: 'true'
+      # DXVK Native（vmvga 的 D3D9/D3D11 -> Vulkan 后端）：与 build.yml 一致，
+      # 源码由 fetch-dxvk 准备，config-dxvk / dxvk 产出 libdxvk_d3d9.so /
+      # libdxvk_d3d11.so / libdxvk_dxgi.so 随 APK 分发。ia64 任务由 Makefile 关闭。
+      USE_DXVK: 'true'
       # Mesa zink（GL/GLES over Vulkan）：与 build.yml 一致，默认【编译】。
       # 源码由 `make fetch`（fetch-mesa）准备，config-mesa / mesa 产出
       # libEGL_zink.so / libGLESv2_zink.so / libgallium_dri.so 等随 APK 分发，
@@ -260,6 +264,20 @@ jobs:
         run: |
           set -o pipefail
           make mesa 2>&1 | tee "$LOGDIR/16d-mesa.log"
+
+      - name: 16e/22 配置 DXVK（make config-dxvk）
+        if: env.USE_DXVK == 'true' && env.BUILD_GUEST != 'ia64-softmmu'
+        working-directory: limbo-app/src/main/jni
+        run: |
+          set -o pipefail
+          make config-dxvk 2>&1 | tee "$LOGDIR/16e-config-dxvk.log"
+
+      - name: 16f/22 构建 DXVK（make dxvk）
+        if: env.USE_DXVK == 'true' && env.BUILD_GUEST != 'ia64-softmmu'
+        working-directory: limbo-app/src/main/jni
+        run: |
+          set -o pipefail
+          make dxvk 2>&1 | tee "$LOGDIR/16f-dxvk.log"
 
       - name: 17/22 配置 QEMU（make config-qemu）
         working-directory: limbo-app/src/main/jni

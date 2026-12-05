@@ -34,6 +34,8 @@ USE_SPICE := false
 # ANGLE 是 virtio-gpu-gl-pci 的运行时 GL 后端，IA-64 机型用不到；
 # 关掉后 fetch/config/build 都不会拉 depot_tools 与 ANGLE DEPS。
 USE_ANGLE := false
+# DXVK 只服务 x86 客户机的 vmvga 3D 加速，IA-64 机型用不到。
+USE_DXVK := false
 endif
 
 ifeq ($(strip $(USE_SPICE)),true)
@@ -59,6 +61,14 @@ ifeq ($(strip $(USE_GTK)),true)
 GTK_CONFIGURE_FLAGS := --enable-gtk
 else
 GTK_CONFIGURE_FLAGS := --disable-gtk
+endif
+
+# DXVK 的 SDL2 WSI 在编译期只依赖 SDL2 头文件（函数符号运行时由 QEMU 的 shim
+# 提供），因此没有 SDL2 源码时无法编译，跟随 USE_SDL 一起关闭。
+ifeq ($(strip $(USE_DXVK))$(strip $(USE_SDL)),truetrue)
+DXVK_ENABLED := true
+else
+DXVK_ENABLED := false
 endif
 
 ndkbuild=cd $(NDK_PROJECT_PATH) && GTK_INSTALL_DIR="$(GTK_INSTALL_DIR)" $(NDK_BUILD) -j $(BUILD_THREADS)
@@ -1148,6 +1158,12 @@ ifeq ($(USE_VIRGL_ZINK),true)
 	make config-mesa
 	make mesa
 endif
+# DXVK Native：vmvga 的 D3D9/D3D11 渲染后端，产物直接落到 jniLibs，
+# 与 QEMU/virglrenderer 无编译期依赖，但在 install 之前构建即可。
+ifeq ($(DXVK_ENABLED),true)
+	make config-dxvk
+	make dxvk
+endif
 	make config-qemu
 	make qemu
 	make ncat
@@ -1304,7 +1320,7 @@ EDK2_ENV = EDK2_FIRMWARE_DIR="$(EDK2_FIRMWARE_DIR)" EDK2_GIT_URL="$(EDK2_GIT_URL
 	EDK2_TAG="$(EDK2_TAG)" EDK2_TOOLCHAIN="$(EDK2_TOOLCHAIN)" \
 	BUILD_THREADS="$(BUILD_THREADS)" bash "$(EDK2_SCRIPT)"
 
-fetch: fetch-glib fetch-libffi fetch-pixman $(if $(filter true,$(USE_SDL)),fetch-sdl2) fetch-slirp $(SPICE_FETCH_TARGETS) $(if $(filter true,$(USE_GTK)),fetch-gtk4android) fetch-virgl fetch-qemu $(if $(filter true,$(USE_EDK2)),fetch-edk2) $(if $(filter true,$(USE_ANGLE)),fetch-angle) $(if $(filter true,$(USE_VIRGL_ZINK)),fetch-mesa)
+fetch: fetch-glib fetch-libffi fetch-pixman $(if $(filter true,$(USE_SDL)),fetch-sdl2) fetch-slirp $(SPICE_FETCH_TARGETS) $(if $(filter true,$(USE_GTK)),fetch-gtk4android) fetch-virgl fetch-qemu $(if $(filter true,$(DXVK_ENABLED)),fetch-dxvk) $(if $(filter true,$(USE_EDK2)),fetch-edk2) $(if $(filter true,$(USE_ANGLE)),fetch-angle) $(if $(filter true,$(USE_VIRGL_ZINK)),fetch-mesa)
 
 fetch-virgl:
 	@if [ "$(USE_VIRGL)" != "true" ]; then \
@@ -1471,6 +1487,102 @@ fetch-qemu:
 	fi; \
 	echo ">> qemu 就绪（补丁已包含在源码里）"
 
+# ---------------------------------------------------------------------------
+# DXVK Native（vmvga 的 D3D9/D3D11 渲染后端）
+#   * 源码：doitsujin/dxvk（native 构建，含 Vulkan-Headers / SPIRV-Headers /
+#     libdisplay-info 子模块）。
+#   * 只编译 SDL2 WSI：这些 SDL 符号由 QEMU 的 vmvga shim 在运行时提供，编译期
+#     只需要 SDL2 头文件，所以生成一个只带 Cflags 的 sdl2.pc，避免交叉链接宿主
+#     的 SDL2。
+#   * APK 只能打包 lib*.so：config-dxvk 会把 meson.build 里的 so 版本后缀清空，
+#     让 SONAME / DT_NEEDED 都是 libdxvk_*.so，避免带 .so.0 的文件无法进 APK。
+# 开关：USE_DXVK（默认 true）；USE_SDL=false 或 IA64 客户机时自动关闭。
+# ---------------------------------------------------------------------------
+DXVK_URL      ?= https://github.com/doitsujin/dxvk.git
+DXVK_TAG      ?= v2.7.1
+DXVK_SRC       := $(LIMBO_JNI_ROOT)/dxvk
+DXVK_BUILD     := $(DXVK_SRC)/build-$(APP_ABI)
+DXVK_CROSS     := $(DXVK_SRC)/android-$(APP_ABI).ini
+DXVK_PC_DIR    := $(DXVK_SRC)/android-pc
+DXVK_PC_MESON  := $(if $(filter arm64-v8a,$(APP_ABI)),aarch64,$(if $(filter armeabi-v7a,$(APP_ABI)),arm,$(if $(filter x86,$(APP_ABI)),x86,x86_64)))
+DXVK_TRIPLE    := $(TARGET_PREFIX)$(NDK_PLATFORM_API)
+DXVK_OUT_DIR   := $(NDK_PROJECT_PATH)/jniLibs/$(APP_ABI_DIR)
+
+fetch-dxvk:
+	@if [ "$(DXVK_ENABLED)" != "true" ]; then \
+		echo ">> USE_DXVK=$(USE_DXVK) USE_SDL=$(USE_SDL)：跳过 DXVK"; \
+	elif [ ! -f "$(DXVK_SRC)/meson.build" ]; then \
+		echo ">> GET dxvk $(DXVK_TAG)"; \
+		rm -rf "$(DXVK_SRC)"; \
+		git clone --depth 1 --branch $(DXVK_TAG) --single-branch \
+			--recurse-submodules --shallow-submodules $(DXVK_URL) "$(DXVK_SRC)"; \
+	else \
+		echo ">> dxvk 已存在，更新子模块"; \
+		git -C "$(DXVK_SRC)" submodule update --init --recursive --depth 1; \
+	fi
+
+config-dxvk:
+	@if [ "$(DXVK_ENABLED)" != "true" ]; then \
+		echo ">> USE_DXVK=$(USE_DXVK) USE_SDL=$(USE_SDL)：跳过 DXVK 配置"; exit 0; \
+	fi; \
+	mkdir -p "$(DXVK_PC_DIR)"; \
+	printf '%s\n' \
+		'prefix=$(LIMBO_JNI_ROOT)/SDL2' \
+		'includedir=$${prefix}/include' \
+		'' \
+		'Name: sdl2' \
+		'Description: SDL2 headers for DXVK native WSI (symbols resolved at runtime)' \
+		'Version: 2.30.0' \
+		'Cflags: -I$${includedir}' \
+		'Libs:' > "$(DXVK_PC_DIR)/sdl2.pc"; \
+	printf '%s\n' \
+		'[binaries]' \
+		"c = '$(TOOLCHAIN_CLANG_PREFIX)/clang'" \
+		"cpp = '$(TOOLCHAIN_CLANG_PREFIX)/clang++'" \
+		"ar = '$(TOOLCHAIN_CLANG_PREFIX)/llvm-ar'" \
+		"strip = '$(TOOLCHAIN_CLANG_PREFIX)/llvm-strip'" \
+		"ranlib = '$(TOOLCHAIN_CLANG_PREFIX)/llvm-ranlib'" \
+		"pkgconfig = 'pkg-config'" \
+		'' \
+		'[host_machine]' \
+		"system = 'linux'" \
+		"cpu_family = '$(DXVK_PC_MESON)'" \
+		"cpu = '$(DXVK_PC_MESON)'" \
+		"endian = 'little'" \
+		'' \
+		'[properties]' \
+		'needs_exe_wrapper = true' \
+		'' \
+		'[built-in options]' \
+		"c_args = ['--target=$(DXVK_TRIPLE)']" \
+		"cpp_args = ['--target=$(DXVK_TRIPLE)']" \
+		"c_link_args = ['--target=$(DXVK_TRIPLE)', '-static-libstdc++']" \
+		"cpp_link_args = ['--target=$(DXVK_TRIPLE)', '-static-libstdc++']" \
+		> "$(DXVK_CROSS)"; \
+	sed -i "s|^  dxvk_so_version = {'version': .*}|  dxvk_so_version = {}|" \
+		"$(DXVK_SRC)/meson.build"; \
+	reconfigure=; [ -d "$(DXVK_BUILD)" ] && reconfigure=--reconfigure; \
+	PKG_CONFIG_LIBDIR="$(DXVK_PC_DIR)" PKG_CONFIG_PATH="$(DXVK_PC_DIR)" \
+		meson setup $$reconfigure "$(DXVK_BUILD)" "$(DXVK_SRC)" \
+		--cross-file "$(DXVK_CROSS)" --buildtype release \
+		-Dnative_sdl2=enabled -Dnative_sdl3=disabled -Dnative_glfw=disabled \
+		-Denable_d3d8=false
+
+dxvk:
+	@if [ "$(DXVK_ENABLED)" != "true" ]; then \
+		echo ">> USE_DXVK=$(USE_DXVK) USE_SDL=$(USE_SDL)：跳过 DXVK 构建"; exit 0; \
+	fi; \
+	ninja -C "$(DXVK_BUILD)" && \
+	mkdir -p "$(DXVK_OUT_DIR)" && \
+	for lib in d3d9 d3d11 dxgi; do \
+		cp -Lf "$(DXVK_BUILD)/src/$$lib/libdxvk_$$lib.so" \
+			"$(DXVK_OUT_DIR)/libdxvk_$$lib.so" || exit 1; \
+		$(STRIP) "$(DXVK_OUT_DIR)/libdxvk_$$lib.so"; \
+	done
+
+clean-dxvk:
+	-rm -rf "$(DXVK_BUILD)"
+
 fetch-gtk4android:
 	@if [ ! -d "$(LIMBO_JNI_ROOT)/gtk4android/.git" ]; then \
 		echo ">> GET gtk4android @ $(GTK4_BRANCH)"; \
@@ -1494,7 +1606,7 @@ ndk-gdb:
 	$(COPY_GDB_SETUP_LIBS)
 	$(ndkgdb) --attach $(PKG_NAME) --verbose -t
 
-distclean: clean-qemu clean-ffi clean-glib clean-pixman clean-slirp clean-spice clean-gtk clean-virgl clean-mesa clean-angle clean-ncat clean-edk2 clean-symbols clean-ndk
+distclean: clean-qemu clean-ffi clean-glib clean-pixman clean-slirp clean-spice clean-gtk clean-virgl clean-mesa clean-angle clean-dxvk clean-ncat clean-edk2 clean-symbols clean-ndk
 
 clean: 
 	make clean-qemu 
@@ -1507,6 +1619,7 @@ clean:
 	make clean-virgl
 	make clean-mesa
 	make clean-angle
+	make clean-dxvk
 	make clean-edk2
 	make clean-symbols
 	make clean-ndk

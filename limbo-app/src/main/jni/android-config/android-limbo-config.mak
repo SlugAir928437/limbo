@@ -229,6 +229,16 @@ ANGLE_URL ?= https://github.com/google/angle.git
 # 可用 export ANGLE_TAG=<tag|branch> 覆盖。
 ANGLE_TAG ?= chromium/6721
 
+# ---------------------------------------------------------------------------
+# DXVK Native（vmvga 虚拟显卡的 D3D9/D3D11 -> Vulkan 渲染后端）
+# 编译 doitsujin/dxvk（native 模式，仅 SDL2 WSI），产出 libdxvk_d3d9.so /
+# libdxvk_d3d11.so / libdxvk_dxgi.so 并随 APK 分发，供 QEMU 的 vmvga 设备在
+# 客户机安装 VMware SVGA 驱动后启用 3D 加速。
+# 依赖：meson / ninja / glslangValidator / patchelf（CI 已安装）；
+#       USE_SDL=false（缺少 SDL2 头文件）或 IA64 客户机时自动关闭。
+# 开启：export USE_DXVK=true && make config-dxvk dxvk（或直接 make limbo）
+USE_DXVK ?= true
+
 # SPICE 显示栈（false 时不下载/不编译 spice-server 栈，QEMU 以 --disable-spice 配置）
 USE_SPICE ?= true
 

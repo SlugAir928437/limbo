@@ -61,10 +61,16 @@ USE_SECURITY ?= true
 # If you enable debugging you should turn off optimization as well
 #NDK_DEBUG=1
 
-# Uncomment if you use Linux x86, Linux 64bit, or macosx PC to compile
-# Compiling on Windows is no longer supported
-#NDK_ENV ?= linux-x86
+# 主机工具链目录（NDK/toolchains/llvm/prebuilt/<NDK_ENV>）。
+# 在 MSYS2/Windows 上 NDK 只提供 windows-x86_64，这里自动选中，省掉每个
+# Windows 用户都 export 一次；其它平台维持原来的 linux-x86_64 默认值。
+# 显式 export NDK_ENV=... 仍然优先（?= 不会覆盖已有值）。
+ifeq ($(findstring Msys,$(shell uname -o 2>/dev/null)),Msys)
+NDK_ENV ?= windows-x86_64
+else
 NDK_ENV ?= linux-x86_64
+endif
+#NDK_ENV ?= linux-x86
 #NDK_ENV ?= darwin-x86
 
 # Build threads (make -j ?) makes building faster

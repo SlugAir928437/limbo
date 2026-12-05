@@ -3,7 +3,17 @@ include android-limbo-build.mak
 ifeq ($(NDK_ENV), windows)
 	NDK_BUILD = ndk-build.cmd
 else ifeq ($(NDK_ENV), windows-x86_64)
-	NDK_BUILD = ndk-build.cmd
+	# MSYS2 下不能用 NDK 自带的 ndk-build.cmd：它的 make.exe 解析本项目的
+	# jni/Application.mk 时会 access violation（0xc0000005），而且
+	# build/core/definitions-host.mk 在 HOST_OS=windows 时把 host-mkdir/host-cp
+	# 等展开成 cmd.exe 语法（md/del/copy），在 bash 下必然失败。
+	# scripts/msys2/ndk-build-msys.sh 用 MSYS2 的 make 直接驱动
+	# build/core/build-local.mk，并把这几个 host-* 函数覆盖成 POSIX 命令。
+	ifneq (,$(findstring Msys,$(shell uname -o 2>/dev/null)))
+		NDK_BUILD = bash $(LIMBO_JNI_ROOT)/scripts/msys2/ndk-build-msys.sh
+	else
+		NDK_BUILD = ndk-build.cmd
+	endif
 else
 	NDK_BUILD = ndk-build
 endif
@@ -1188,8 +1198,18 @@ QEMU_OFFICIAL_BRANCH   ?= main
 # GTK/SPICE 的 Android gl=on 适配（GtkGLArea + 无 GBM 的 spice GL 扫描输出）。
 # 官方 QEMU 树克隆后按需应用；补丁已合入源码树时 --check 失败即跳过。
 QEMU_GL_PATCH       := $(LIMBO_JNI_ROOT)/patches/qemu-v11.0.0-gtk-spice-gl.patch
+# MSYS2/Windows 宿主编译支持：configure 里 meson 路径不能用 `pwd -W`，
+# 安装树脚本不能建符号链接。Linux 上这两处改动无副作用，所以统一应用。
+QEMU_MSYS2_PATCH    := $(LIMBO_JNI_ROOT)/patches/qemu-msys2-host-tools.patch
 
-AGL_MESON_FLAGS     := -Dagl=enabled
+# AGL 显示后端（Android Surface + EGL）必须先有 opengl：它直接用 epoxy/EGL 的
+# 上下文，而 epoxy 由 gtk4android 前缀提供、virglrenderer 也依赖它。关掉
+# USE_VIRGL / USE_GTK 的最小构建里没有 epoxy，此时硬开 AGL 会被 meson 直接
+# 挡住（"AGL display backend requires epoxy/EGL (opengl)"），所以让它跟随
+# USE_VIRGL：默认（true）行为不变，最小构建自动关闭。需要强制时可覆盖
+# USE_AGL=true。
+USE_AGL             ?= $(USE_VIRGL)
+AGL_MESON_FLAGS     := $(if $(filter true,$(USE_AGL)),-Dagl=enabled,-Dagl=disabled)
 
 # 是否构建并启用 gzvm / gunyah 加速器（默认开启；可通过 export BUILD_ACCEL 覆盖）
 # 映射成 config-qemu 里传给 ./configure 的 -Dgunyah/-Dgzvm meson 特性。
@@ -1484,6 +1504,12 @@ fetch-qemu:
 		git -C "$(LIMBO_JNI_ROOT)/qemu" apply "$(QEMU_GL_PATCH)"; \
 	else \
 		echo ">> qemu: GTK/SPICE gl=on 补丁已合入，跳过"; \
+	fi; \
+	if git -C "$(LIMBO_JNI_ROOT)/qemu" apply --check "$(QEMU_MSYS2_PATCH)" 2>/dev/null; then \
+		echo ">> qemu: 应用 MSYS2 主机工具补丁"; \
+		git -C "$(LIMBO_JNI_ROOT)/qemu" apply "$(QEMU_MSYS2_PATCH)"; \
+	else \
+		echo ">> qemu: MSYS2 主机工具补丁已合入，跳过"; \
 	fi; \
 	echo ">> qemu 就绪（补丁已包含在源码里）"
 

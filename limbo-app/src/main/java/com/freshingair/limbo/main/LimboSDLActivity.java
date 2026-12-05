@@ -218,8 +218,9 @@ public class LimboSDLActivity extends SDLActivity
         super.onOptionsItemSelected(item);
         if (item.getItemId() == R.id.itemDrives) {
             // Show up removable devices dialog
-            if (MachineController.getInstance().getMachine().hasRemovableDevices()) {
-                drives = new DrivesDialogBox(LimboSDLActivity.this, R.style.Transparent, MachineController.getInstance().getMachine());
+            Machine machine = MachineController.getInstance().getMachine();
+            if (machine != null && machine.hasRemovableDevices()) {
+                drives = new DrivesDialogBox(LimboSDLActivity.this, R.style.Transparent, machine);
                 drives.show();
             } else {
                 ToastUtils.toastShort(this, getString(R.string.NoRemovableDevicesAttached));
@@ -525,7 +526,8 @@ public class LimboSDLActivity extends SDLActivity
         menu.removeItem(menu.findItem(R.id.itemCtrlAltDel).getItemId());
         menu.removeItem(menu.findItem(R.id.itemCtrlC).getItemId());
 
-        if (MachineController.getInstance().getMachine().getSoundCard() == null) {
+        Machine machine = MachineController.getInstance().getMachine();
+        if (machine == null || machine.getSoundCard() == null) {
             menu.removeItem(menu.findItem(R.id.itemVolume).getItemId());
             maxMenuItemsShown--;
         }
@@ -865,7 +867,8 @@ public class LimboSDLActivity extends SDLActivity
         if (!VMExecutor.hasMultipleDisplayOutputs()) {
             menu.removeItem(R.id.itemSwitchDisplay);
         }
-        if (MachineController.getInstance().getMachine().getSoundCard() == null) {
+        Machine machine = MachineController.getInstance().getMachine();
+        if (machine == null || machine.getSoundCard() == null) {
             menu.removeItem(R.id.itemVolume);
         }
         syncScaleModeMenu(menu);

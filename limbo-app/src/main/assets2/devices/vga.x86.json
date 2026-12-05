@@ -8,7 +8,8 @@
   },
   "cirrus": "-vga cirrus",
   "vmware": "-vga vmware",
-  "vmvga": "-device vmvga",
+  "vmvga": "-vga none -device vmvga",
+  "vmvga-2d": "-vga none -device vmvga,3d=off",
   "virtio-gpu-pci": "-vga none -device virtio-gpu-pci",
   "virtio-gpu-gl-pci": {
     "args": "-vga none -device virtio-gpu-gl-pci",

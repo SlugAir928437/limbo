@@ -38,7 +38,10 @@ import java.util.Map;
  *       <li>{@code mode}：保存到数据库里的值（加速器用）；</li>
  *       <li>{@code append}：条件后缀表 {@code {条件: 追加片段}}，满足条件时把片段
  *           追加到 {@code args} 末尾。条件以 {@code !} 取反；{@code always} 表示
- *           无条件追加；其余条件名对应运行期设置或构建特性（{@code disableI8042}、
+ *           无条件追加；{@code arch=<x86|...>} 按客户机架构匹配；
+ *           {@code accel=<tcg|kvm|gunyah|gzvm|henge>} 按当前加速器匹配
+ *           （例如 {@code "accel=henge": ",gic-version=3,secure=off"}）；
+ *           其余条件名对应运行期设置或构建特性（{@code disableI8042}、
  *           {@code enableNvram}、{@code disableTSC}、{@code mttcg}、{@code venus}
  *           等）。片段里的 {@code {nvram}} 会替换为当前 NVRAM 路径。</li>
  *     </ul>
@@ -318,6 +321,11 @@ public final class DeviceOptions {
         if (name.startsWith("arch=")) {
             String expected = name.substring("arch=".length());
             value = LimboApplication.arch != null && expected.equals(LimboApplication.arch.name());
+        } else if (name.startsWith("accel=")) {
+            // 当前选中的加速器（Machine#getAccelMode）：henge 等加速器
+            // 需要给机型追加专属后缀时用它作条件。
+            String expected = name.substring("accel=".length());
+            value = machine != null && expected.equals(machine.getAccelMode());
         } else {
             switch (name) {
                 case "always":

@@ -1004,6 +1004,14 @@ public class VMExecutor extends MachineExecutor {
             paramsList.add(getMachine().getCpuNum() + "");
         }
         String machineType = getMachineType();
+        // henge 只支持 GICv3、不实现 EL3，机型必须选 virt 家族；未指定机型时
+        // 用 virt（aarch64-softmmu 的默认机型本来就是它）。"gic-version=3,
+        // secure=off" 这类后缀配置在 machine_types.arm.json 的 append 里，
+        // 条件 accel=henge，见 DeviceOptions。
+        if ((machineType == null || machineType.equals("Default"))
+                && Machine.ACCEL_HENGE.equals(getMachine().getAccelMode())) {
+            machineType = "virt";
+        }
         if (machineType != null && !machineType.equals("Default")) {
             // 机型对应的 -M 参数及条件后缀来自 assets/devices/machine_types.*.json。
             // 例如 IA-64 的 i8042=off / nvram=<path> 由 JSON 的 append 条件表声明，

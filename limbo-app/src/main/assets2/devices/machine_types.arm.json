@@ -58,21 +58,96 @@
   "versatilepb": "-M versatilepb",
   "vexpress-a15": "-M vexpress-a15",
   "vexpress-a9": "-M vexpress-a9",
-  "virt": "-M virt",
-  "virt-2.10": "-M virt-2.10",
-  "virt-2.11": "-M virt-2.11",
-  "virt-2.12": "-M virt-2.12",
-  "virt-2.6": "-M virt-2.6",
-  "virt-2.7": "-M virt-2.7",
-  "virt-2.8": "-M virt-2.8",
-  "virt-2.9": "-M virt-2.9",
-  "virt-3.0": "-M virt-3.0",
-  "virt-3.1": "-M virt-3.1",
-  "virt-4.0": "-M virt-4.0",
-  "virt-4.1": "-M virt-4.1",
-  "virt-4.2": "-M virt-4.2",
-  "virt-5.0": "-M virt-5.0",
-  "virt-5.1": "-M virt-5.1",
+  "virt": {
+    "args": "-M virt",
+    "append": {
+      "accel=henge": ",gic-version=3,secure=off"
+    }
+  },
+  "virt-2.10": {
+    "args": "-M virt-2.10",
+    "append": {
+      "accel=henge": ",gic-version=3,secure=off"
+    }
+  },
+  "virt-2.11": {
+    "args": "-M virt-2.11",
+    "append": {
+      "accel=henge": ",gic-version=3,secure=off"
+    }
+  },
+  "virt-2.12": {
+    "args": "-M virt-2.12",
+    "append": {
+      "accel=henge": ",gic-version=3,secure=off"
+    }
+  },
+  "virt-2.6": {
+    "args": "-M virt-2.6",
+    "append": {
+      "accel=henge": ",gic-version=3,secure=off"
+    }
+  },
+  "virt-2.7": {
+    "args": "-M virt-2.7",
+    "append": {
+      "accel=henge": ",gic-version=3,secure=off"
+    }
+  },
+  "virt-2.8": {
+    "args": "-M virt-2.8",
+    "append": {
+      "accel=henge": ",gic-version=3,secure=off"
+    }
+  },
+  "virt-2.9": {
+    "args": "-M virt-2.9",
+    "append": {
+      "accel=henge": ",gic-version=3,secure=off"
+    }
+  },
+  "virt-3.0": {
+    "args": "-M virt-3.0",
+    "append": {
+      "accel=henge": ",gic-version=3,secure=off"
+    }
+  },
+  "virt-3.1": {
+    "args": "-M virt-3.1",
+    "append": {
+      "accel=henge": ",gic-version=3,secure=off"
+    }
+  },
+  "virt-4.0": {
+    "args": "-M virt-4.0",
+    "append": {
+      "accel=henge": ",gic-version=3,secure=off"
+    }
+  },
+  "virt-4.1": {
+    "args": "-M virt-4.1",
+    "append": {
+      "accel=henge": ",gic-version=3,secure=off"
+    }
+  },
+  "virt-4.2": {
+    "args": "-M virt-4.2",
+    "append": {
+      "accel=henge": ",gic-version=3,secure=off"
+    }
+  },
+  "virt-5.0": {
+    "args": "-M virt-5.0",
+    "append": {
+      "accel=henge": ",gic-version=3,secure=off"
+    }
+  },
+  "virt-5.1": {
+    "args": "-M virt-5.1",
+    "append": {
+      "accel=henge": ",gic-version=3,secure=off"
+    }
+  },
   "witherspoon-bmc": "-M witherspoon-bmc",
   "xilinx-zynq-a9": "-M xilinx-zynq-a9",
   "xlnx-versal-virt": "-M xlnx-versal-virt",

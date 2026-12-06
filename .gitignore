@@ -8,3 +8,6 @@ limbo-app/src/main/assets/build-features.properties
 # ANGLE 构建期下载的工具链缓存（cipd / gcs）
 limbo-app/src/main/jni/.cipd/
 limbo-app/src/main/jni/.gcs_entries
+# Vulkan-Loader / Vulkan-Headers（make fetch-vulkan-loader 下载，源码不入库）
+limbo-app/src/main/jni/vulkan-loader/
+limbo-app/src/main/jni/vulkan-headers/

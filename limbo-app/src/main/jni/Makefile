@@ -1710,6 +1710,93 @@ fetch-gtk4android:
 		echo ">> gtk4android 已存在，跳过"; \
 	fi
 
+
+# ---------------------------------------------------------------------------
+# Vulkan loader（Khronos Vulkan-Loader）——给 vmvga 3D 换掉厂商 blob 驱动
+#
+# Adreno 650 这类厂商驱动只报 Vulkan 1.1.128，缺 maintenance5/pipeline_library，
+# 跑不了 DXVK 2.x。改用 Mesa Turnip 的 ICD、由这里自带的 loader 加载，才能拿到
+# Vulkan 1.3；Android 的系统 loader 不认 VK_ICD_FILENAMES，也没法被 app 顶替。
+#
+# 版本：上游自 v1.3.266 起在 CMake 里直接
+#     FATAL_ERROR("Android build not supported!")
+# 所以固定 v1.3.261（最后一个支持 Android 的版本），headers 用同版本。
+#
+# 产物名 libvulkan_limbo.so：不叫 libvulkan.so，避免与系统同名库混淆；
+# QEMU 会按 nativeLibraryDir 里的这个名字自动找到它（vmware_vga_dxvk.c）。
+#
+# 用法：
+#   make fetch-vulkan-loader && make config-vulkan-loader && make vulkan-loader
+# ---------------------------------------------------------------------------
+VULKAN_LOADER_URL     ?= https://github.com/KhronosGroup/Vulkan-Loader.git
+VULKAN_LOADER_TAG     ?= v1.3.261
+VULKAN_HEADERS_URL    ?= https://github.com/KhronosGroup/Vulkan-Headers.git
+VULKAN_HEADERS_TAG    ?= v1.3.261
+# 上游 Android 分支要求 API 26 及以上（hwvulkan/AAsset 相关符号）
+VULKAN_ANDROID_PLATFORM ?= android-26
+VULKAN_LOADER_ROOT    := $(LIMBO_JNI_ROOT)/vulkan-loader
+VULKAN_HEADERS_ROOT   := $(LIMBO_JNI_ROOT)/vulkan-headers
+VULKAN_HEADERS_PREFIX := $(VULKAN_HEADERS_ROOT)/install
+# 宿主侧 cmake：MSYS2 的 cmake/ninja/gcc 混搭会把 Windows 路径喂给 /bin/sh，
+# 所以统一用 mingw64 的 cmake + ninja（pacman: mingw-w64-x86_64-cmake/ninja）。
+VULKAN_CMAKE          ?= /j/msys64/mingw64/bin/cmake
+VULKAN_NINJA          ?= /j/msys64/mingw64/bin/ninja
+# 交叉编译时 loader 要用宿主 python 解析汇编偏移；MSYS2 的 python3 是 msys
+# 程序，会把 "J:/..." 当成相对路径处理，必须用原生 Windows 的 python.exe。
+VULKAN_PYTHON         ?= $(shell command -v python.exe 2>/dev/null)
+VULKAN_LOADER_BUILD   := $(VULKAN_LOADER_ROOT)/build-$(APP_ABI)
+VULKAN_LOADER_SO      := $(VULKAN_LOADER_BUILD)/loader/libvulkan.so
+VULKAN_LOADER_OUT     := $(NDK_PROJECT_PATH)/jniLibs/$(APP_ABI_DIR)/libvulkan_limbo.so
+
+fetch-vulkan-loader:
+	@if [ ! -d "$(VULKAN_LOADER_ROOT)/.git" ]; then \
+		echo ">> GET Vulkan-Loader $(VULKAN_LOADER_TAG)"; \
+		git clone --depth 1 --branch $(VULKAN_LOADER_TAG) \
+			"$(VULKAN_LOADER_URL)" "$(VULKAN_LOADER_ROOT)" || exit 1; \
+	else \
+		echo ">> Vulkan-Loader 已存在，跳过"; \
+	fi
+	@if [ ! -d "$(VULKAN_HEADERS_ROOT)/.git" ]; then \
+		echo ">> GET Vulkan-Headers $(VULKAN_HEADERS_TAG)"; \
+		git clone --depth 1 --branch $(VULKAN_HEADERS_TAG) \
+			"$(VULKAN_HEADERS_URL)" "$(VULKAN_HEADERS_ROOT)" || exit 1; \
+	else \
+		echo ">> Vulkan-Headers 已存在，跳过"; \
+	fi
+
+config-vulkan-loader: fetch-vulkan-loader
+	@if [ ! -f "$(VULKAN_HEADERS_PREFIX)/share/cmake/VulkanHeaders/VulkanHeadersConfig.cmake" ]; then \
+		echo ">> 安装 Vulkan-Headers 到 $(VULKAN_HEADERS_PREFIX)"; \
+		$(VULKAN_CMAKE) -S "$(VULKAN_HEADERS_ROOT)" \
+			-B "$(VULKAN_HEADERS_ROOT)/build-host" -G Ninja \
+			-DCMAKE_BUILD_TYPE=Release -DVULKAN_HEADERS_ENABLE_TESTS=OFF \
+			-DCMAKE_INSTALL_PREFIX="$(VULKAN_HEADERS_PREFIX)" || exit 1; \
+		$(VULKAN_CMAKE) --install "$(VULKAN_HEADERS_ROOT)/build-host" || exit 1; \
+	else \
+		echo ">> Vulkan-Headers 已安装，跳过"; \
+	fi
+	echo ">> 配置 Vulkan-Loader ($(APP_ABI), $(VULKAN_ANDROID_PLATFORM))"; \
+	$(VULKAN_CMAKE) -S "$(VULKAN_LOADER_ROOT)" -B "$(VULKAN_LOADER_BUILD)" -G Ninja \
+		-DCMAKE_TOOLCHAIN_FILE=$(NDK_ROOT)/build/cmake/android.toolchain.cmake \
+		-DANDROID_ABI=$(APP_ABI) -DANDROID_PLATFORM=$(VULKAN_ANDROID_PLATFORM) \
+		-DCMAKE_BUILD_TYPE=Release -DBUILD_TESTS=OFF -DUPDATE_DEPS=OFF -DENABLE_WERROR=OFF \
+		-DBUILD_WSI_XCB_SUPPORT=OFF -DBUILD_WSI_XLIB_SUPPORT=OFF \
+		-DBUILD_WSI_WAYLAND_SUPPORT=OFF -DBUILD_WSI_DIRECTFB_SUPPORT=OFF \
+		$(if $(VULKAN_PYTHON),-DPython3_EXECUTABLE=$(VULKAN_PYTHON)) \
+		-DVULKAN_HEADERS_INSTALL_DIR="$(VULKAN_HEADERS_PREFIX)" \
+		-DCMAKE_PREFIX_PATH="$(VULKAN_HEADERS_PREFIX)" || exit 1
+
+vulkan-loader: config-vulkan-loader
+	$(VULKAN_NINJA) -C "$(VULKAN_LOADER_BUILD)" vulkan || exit 1
+	mkdir -p "$(dir $(VULKAN_LOADER_OUT))"
+	cp -Lf "$(VULKAN_LOADER_SO)" "$(VULKAN_LOADER_OUT)" || exit 1
+	$(STRIP) "$(VULKAN_LOADER_OUT)"
+	@echo ">> $(VULKAN_LOADER_OUT)"
+
+clean-vulkan-loader:
+	-@rm -rf "$(VULKAN_LOADER_BUILD)"
+
+
 EXPORT_GUEST_ALL=export BUILD_GUEST=x86_64-softmmu,aarch64-softmmu,ia64-softmmu
 
 #most common combinations

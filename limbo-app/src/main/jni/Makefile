@@ -1562,6 +1562,9 @@ DXVK_SWAPCHAIN_PATCH := $(LIMBO_JNI_ROOT)/patches/dxvk-headless-swapchain.patch
 # 要换成 Turnip 一类实现，只能让它按 DXVK_VULKAN_LIBRARY 的路径加载。
 DXVK_VULKAN_LIBRARY_PATCH := $(LIMBO_JNI_ROOT)/patches/dxvk-vulkan-loader-override.patch
 DXVK_PATCHES := $(DXVK_SWAPCHAIN_PATCH) $(DXVK_VULKAN_LIBRARY_PATCH)
+# Windows 上 clone 出来的源码是 CRLF，补丁本身是 LF，严格匹配会被判成
+# “不适用”并静默跳过（结果就是补丁没进构建却没有任何报错）。因此统一用
+# --ignore-whitespace 应用，并用反向 --check 区分“已应用”和“真打不上”。
 DXVK_SRC_ROOT  := $(LIMBO_JNI_ROOT)/dxvk
 DXVK_PC_DIR    := $(DXVK_SRC_ROOT)/android-pc
 DXVK_PC_MESON  := $(if $(filter arm64-v8a,$(APP_ABI)),aarch64,$(if $(filter armeabi-v7a,$(APP_ABI)),arm,$(if $(filter x86,$(APP_ABI)),x86,x86_64)))
@@ -1644,11 +1647,13 @@ config-dxvk:
 			"$$src/meson.build"; \
 		for p in $(DXVK_PATCHES); do \
 			name=$$(basename "$$p" .patch); \
-			if git -C "$$src" apply --check "$$p" 2>/dev/null; then \
+			if git -C "$$src" apply --check --ignore-whitespace "$$p" 2>/dev/null; then \
 				echo ">> dxvk $$v：应用补丁 $$name"; \
-				git -C "$$src" apply "$$p" || exit 1; \
+				git -C "$$src" apply --ignore-whitespace "$$p" || exit 1; \
+			elif git -C "$$src" apply --check -R --ignore-whitespace "$$p" 2>/dev/null; then \
+				echo ">> dxvk $$v：补丁 $$name 已应用，跳过"; \
 			else \
-				echo ">> dxvk $$v：补丁 $$name 已应用或版本不适用，跳过"; \
+				echo ">> dxvk $$v：警告：补丁 $$name 打不上（版本差异或源码已改），继续构建" >&2; \
 			fi; \
 		done; \
 		reconfigure=; [ -d "$$build" ] && reconfigure=--reconfigure; \

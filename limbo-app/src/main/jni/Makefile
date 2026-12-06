@@ -1558,6 +1558,10 @@ DXVK_DEFAULT_VERSION ?= $(firstword $(DXVK_VERSIONS))
 # 没有 VK_EXT_headless_surface，若照常创建会直接导致 D3D9 设备创建失败。
 # 补丁让 D3D9 在 DXVK_HEADLESS_SWAPCHAIN=1 时跳过隐式 swapchain。
 DXVK_SWAPCHAIN_PATCH := $(LIMBO_JNI_ROOT)/patches/dxvk-headless-swapchain.patch
+# DXVK 自己按名字 dlopen libvulkan.so，Android 的系统 loader 只解析 vendor ICD，
+# 要换成 Turnip 一类实现，只能让它按 DXVK_VULKAN_LIBRARY 的路径加载。
+DXVK_VULKAN_LIBRARY_PATCH := $(LIMBO_JNI_ROOT)/patches/dxvk-vulkan-loader-override.patch
+DXVK_PATCHES := $(DXVK_SWAPCHAIN_PATCH) $(DXVK_VULKAN_LIBRARY_PATCH)
 DXVK_SRC_ROOT  := $(LIMBO_JNI_ROOT)/dxvk
 DXVK_PC_DIR    := $(DXVK_SRC_ROOT)/android-pc
 DXVK_PC_MESON  := $(if $(filter arm64-v8a,$(APP_ABI)),aarch64,$(if $(filter armeabi-v7a,$(APP_ABI)),arm,$(if $(filter x86,$(APP_ABI)),x86,x86_64)))
@@ -1638,12 +1642,15 @@ config-dxvk:
 			> "$$cross"; \
 		sed -i "s|^  dxvk_so_version = {'version': .*}|  dxvk_so_version = {}|" \
 			"$$src/meson.build"; \
-		if git -C "$$src" apply --check "$(DXVK_SWAPCHAIN_PATCH)" 2>/dev/null; then \
-			echo ">> dxvk $$v：应用 headless swapchain 补丁"; \
-			git -C "$$src" apply "$(DXVK_SWAPCHAIN_PATCH)" || exit 1; \
-		else \
-			echo ">> dxvk $$v：headless swapchain 补丁已应用或版本不适用，跳过"; \
-		fi; \
+		for p in $(DXVK_PATCHES); do \
+			name=$$(basename "$$p" .patch); \
+			if git -C "$$src" apply --check "$$p" 2>/dev/null; then \
+				echo ">> dxvk $$v：应用补丁 $$name"; \
+				git -C "$$src" apply "$$p" || exit 1; \
+			else \
+				echo ">> dxvk $$v：补丁 $$name 已应用或版本不适用，跳过"; \
+			fi; \
+		done; \
 		reconfigure=; [ -d "$$build" ] && reconfigure=--reconfigure; \
 		PKG_CONFIG_LIBDIR="$(DXVK_PC_DIR)" PKG_CONFIG_PATH="$(DXVK_PC_DIR)" \
 			meson setup $$reconfigure "$$build" "$$src" \

@@ -1,0 +1,44 @@
+diff --git a/src/vulkan/vulkan_loader.cpp b/src/vulkan/vulkan_loader.cpp
+index f9d1e98..8a73dea 100644
+--- a/src/vulkan/vulkan_loader.cpp
++++ b/src/vulkan/vulkan_loader.cpp
+@@ -4,6 +4,7 @@
+ 
+ #include "../util/log/log.h"
+ 
++#include "../util/util_env.h"
+ #include "../util/util_string.h"
+ #include "../util/util_win32_compat.h"
+ 
+@@ -20,6 +21,31 @@ namespace dxvk::vk {
+ #endif
+     }};
+ 
++    /*
++     * Android 的系统 loader 只按 vendor 目录解析 ICD，应用既不能设
++     * VK_ICD_FILENAMES 也不能覆盖 libvulkan.so，因此要用别的 Vulkan 实现
++     * （例如 Turnip）只能在构造 loader 时按路径换掉。
++     */
++    const std::string overrideLibrary = env::getEnvVar("DXVK_VULKAN_LIBRARY");
++
++    if (!overrideLibrary.empty()) {
++      HMODULE library = LoadLibraryA(overrideLibrary.c_str());
++
++      auto proc = library != nullptr
++        ? GetProcAddress(library, "vkGetInstanceProcAddr")
++        : nullptr;
++
++      if (proc != nullptr) {
++        Logger::info(str::format("Vulkan: Using ", overrideLibrary));
++        return std::make_pair(library, reinterpret_cast<PFN_vkGetInstanceProcAddr>(proc));
++      }
++
++      if (library != nullptr)
++        FreeLibrary(library);
++
++      Logger::warn(str::format("Vulkan: ", overrideLibrary, " has no usable vkGetInstanceProcAddr"));
++    }
++
+     for (auto dllName : dllNames) {
+       HMODULE library = LoadLibraryA(dllName);
+ 

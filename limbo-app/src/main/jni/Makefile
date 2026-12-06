@@ -3,17 +3,7 @@ include android-limbo-build.mak
 ifeq ($(NDK_ENV), windows)
 	NDK_BUILD = ndk-build.cmd
 else ifeq ($(NDK_ENV), windows-x86_64)
-	# MSYS2 下不能用 NDK 自带的 ndk-build.cmd：它的 make.exe 解析本项目的
-	# jni/Application.mk 时会 access violation（0xc0000005），而且
-	# build/core/definitions-host.mk 在 HOST_OS=windows 时把 host-mkdir/host-cp
-	# 等展开成 cmd.exe 语法（md/del/copy），在 bash 下必然失败。
-	# scripts/msys2/ndk-build-msys.sh 用 MSYS2 的 make 直接驱动
-	# build/core/build-local.mk，并把这几个 host-* 函数覆盖成 POSIX 命令。
-	ifneq (,$(findstring Msys,$(shell uname -o 2>/dev/null)))
-		NDK_BUILD = bash $(LIMBO_JNI_ROOT)/scripts/msys2/ndk-build-msys.sh
-	else
-		NDK_BUILD = ndk-build.cmd
-	endif
+	NDK_BUILD = ndk-build.cmd
 else
 	NDK_BUILD = ndk-build
 endif
@@ -957,15 +947,13 @@ mesa: ndk config-mesa
 #   make turnip
 # ---------------------------------------------------------------------------
 USE_TURNIP            ?= false
-# Mesa 的代码生成脚本要 mako；MSYS2 的 python3 装不上 mako 的依赖，改用
-# winget 装的 mingw64 python（pacman: mingw-w64-x86_64-python-mako）。
-TURNIP_HOST_BIN_DIR   ?= /j/msys64/mingw64/bin
-# ninja 必须用 MSYS2 的：meson 写进 build.ninja 的重建命令是 /usr/bin/meson，
-# mingw 的 ninja 用 CreateProcess 起不了这个脚本。
-TURNIP_NINJA          ?= /usr/bin/ninja
 TURNIP_BUILD_DIR      := $(MESA_SRC_DIR)/build-turnip-$(APP_ABI)
 TURNIP_INSTALL_DIR    := $(MESA_SRC_DIR)/turnip-install/$(APP_ABI)
 TURNIP_CROSS_FILE     := $(LIMBO_JNI_ROOT)/android-config/meson-turnip-android-cross.ini
+# Turnip 自己的 pkg-config 沙箱：不隔离的话 mesa 的 libarchive 子项目会通过宿主
+# /usr/lib/x86_64-linux-gnu/pkgconfig 找到宿主 libattr/libz/liblzma 和 -lbz2，
+# 把 x86_64 的库塞进 aarch64 的链接命令（ld.lld: unable to find library -lbz2）。
+TURNIP_PKG_CONFIG_DIR := $(MESA_SRC_DIR)/turnip-pkgconfig/$(APP_ABI)
 TURNIP_SO             := $(TURNIP_INSTALL_DIR)/lib/libvulkan_freedreno.so
 TURNIP_OUT            := $(NDK_PROJECT_PATH)/jniLibs/$(APP_ABI_DIR)/libvulkan_turnip.so
 # Turnip 在 android 形态下只导出 HMI（hwvulkan HAL 用），而我们的 Khronos
@@ -996,8 +984,19 @@ config-turnip:
 		-e 's|@MESON_CPU_FAMILY@|$(MESON_CPU_FAMILY)|g' \
 		-e 's|@MESON_CPU@|$(MESON_CPU)|g' \
 		"$(MESA_CROSS_FILE_TEMPLATE)" > "$(TURNIP_CROSS_FILE)"; \
-	rm -rf "$(TURNIP_BUILD_DIR)" "$(TURNIP_INSTALL_DIR)"; \
-	cd "$(MESA_SRC_DIR)" && PATH="$(TURNIP_HOST_BIN_DIR):$$PATH" \
+	rm -rf "$(TURNIP_BUILD_DIR)" "$(TURNIP_INSTALL_DIR)" "$(TURNIP_PKG_CONFIG_DIR)"; \
+	mkdir -p "$(TURNIP_PKG_CONFIG_DIR)"; \
+	printf '%s\n' \
+		'Name: zlib' \
+		'Description: Android zlib (NDK sysroot stub)' \
+		'Version: 1.3' \
+		'Cflags: -I$(SYSROOT)/usr/include' \
+		'Libs: -L$(SYSROOT)/usr/lib/$(HOST_PREFIX)/$(NDK_PLATFORM_API) -lz' \
+		'' \
+		> "$(TURNIP_PKG_CONFIG_DIR)/zlib.pc"; \
+	cd "$(MESA_SRC_DIR)" && \
+	PKG_CONFIG_PATH="$(TURNIP_PKG_CONFIG_DIR)" \
+	PKG_CONFIG_LIBDIR="$(TURNIP_PKG_CONFIG_DIR)" \
 		meson setup "$(TURNIP_BUILD_DIR)" . \
 			--cross-file "$(TURNIP_CROSS_FILE)" \
 			--prefix "$(TURNIP_INSTALL_DIR)" \
@@ -1015,8 +1014,8 @@ config-turnip:
 turnip: config-turnip
 	@if [ "$(USE_TURNIP)" != "true" ]; then echo ">> USE_TURNIP=$(USE_TURNIP)，跳过 Turnip 构建"; exit 0; fi; \
 	echo ">> Turnip 构建"; \
-	PATH="$(TURNIP_HOST_BIN_DIR):$$PATH" $(TURNIP_NINJA) -C "$(TURNIP_BUILD_DIR)" -j $(BUILD_THREADS) || exit 1; \
-	PATH="$(TURNIP_HOST_BIN_DIR):$$PATH" $(TURNIP_NINJA) -C "$(TURNIP_BUILD_DIR)" install || exit 1; \
+	ninja -C "$(TURNIP_BUILD_DIR)" -j $(BUILD_THREADS) || exit 1; \
+	ninja -C "$(TURNIP_BUILD_DIR)" install || exit 1; \
 	if [ ! -f "$(TURNIP_SO)" ]; then echo "ERROR: 没有生成 $(TURNIP_SO)"; exit 1; fi; \
 	mkdir -p "$(dir $(TURNIP_OUT))"; \
 	cp -Lf "$(TURNIP_SO)" "$(TURNIP_OUT)" || exit 1; \
@@ -1024,7 +1023,7 @@ turnip: config-turnip
 	ls -la "$(TURNIP_OUT)"
 
 clean-turnip:
-	-@rm -rf "$(TURNIP_BUILD_DIR)" "$(TURNIP_INSTALL_DIR)" "$(TURNIP_CROSS_FILE)"
+	-@rm -rf "$(TURNIP_BUILD_DIR)" "$(TURNIP_INSTALL_DIR)" "$(TURNIP_CROSS_FILE)" "$(TURNIP_PKG_CONFIG_DIR)"
 
 clean-mesa:
 	-rm -rf "$(MESA_BUILD_DIR)" "$(MESA_INSTALL_DIR)" "$(MESA_CROSS_FILE)"
@@ -1061,18 +1060,6 @@ clean-mesa:
 #     避免新增告警直接中断构建。
 ANGLE_GN_ARGS = is_debug=false target_os="android" target_cpu="$(ANGLE_TARGET_CPU)" is_component_build=false use_remoteexec=false angle_enable_vulkan=true angle_enable_swiftshader=false treat_warnings_as_errors=false
 
-# depot_tools 的引导脚本（bootstrap/bootstrap.py 的 search_win_git_directory）
-# 只接受两种 git：Git for Windows 的 <root>/cmd/git.exe，或 MSYS2 现代子系统
-# ucrt64/clang64/clangarm64 的 git。MSYS2 自带的 /usr/bin/git 属于 msys 子系统，
-# 它明确不认，于是在 update_depot_tools -> bootstrap_python3 这一步直接失败：
-#   ERROR:root:Failed to bootstrap depot_tools.
-#   Git was not found in PATH. Have you installed it?
-# gclient 连参数都没解析就退出，fetch-angle 整个报错。
-# 这里用 scripts/msys2/detect-depot-git.sh 找出一个它认得的 git 目录，追加到
-# depot_tools 前面；非 Windows 或找不到时该变量为空，行为与原来完全一致。
-ANGLE_DEPOT_GIT_DIR := $(shell $(SHELL) $(LIMBO_JNI_ROOT)/scripts/msys2/detect-depot-git.sh 2>/dev/null)
-ANGLE_DEPOT_PATH := $(ANGLE_DEPOT_TOOLS)$(if $(ANGLE_DEPOT_GIT_DIR),:$(ANGLE_DEPOT_GIT_DIR))
-
 config-angle: ndk
 	@if [ "$(USE_ANGLE)" != "true" ]; then \
 		echo ">> USE_ANGLE=$(USE_ANGLE)，跳过 ANGLE 配置"; \
@@ -1084,7 +1071,7 @@ config-angle: ndk
 		echo ">> ANGLE GN 配置（target_cpu=$(ANGLE_TARGET_CPU), $(APP_ABI)）"; \
 		rm -rf "$(ANGLE_BUILD_DIR)" "$(ANGLE_INSTALL_DIR)"; \
 		mkdir -p "$(ANGLE_INSTALL_DIR)/lib"; \
-		cd "$(ANGLE_SRC_DIR)" && PATH="$(ANGLE_DEPOT_PATH):$$PATH" \
+		cd "$(ANGLE_SRC_DIR)" && PATH="$(ANGLE_DEPOT_TOOLS):$$PATH" \
 			"$(ANGLE_DEPOT_TOOLS)/gn" gen "$(ANGLE_BUILD_DIR)" \
 			--args='$(ANGLE_GN_ARGS)' || { \
 				echo 'ERROR: gn gen 失败（检查上面的 GN 参数/DEPS 是否完整）'; exit 1; }; \
@@ -1142,7 +1129,7 @@ fetch-angle:
 			']' \
 			'target_os = ["android"]' \
 			> "$(ANGLE_GCLIENT_FILE)"; \
-		cd "$(LIMBO_JNI_ROOT)" && PATH="$(ANGLE_DEPOT_PATH):$$PATH" \
+		cd "$(LIMBO_JNI_ROOT)" && PATH="$(ANGLE_DEPOT_TOOLS):$$PATH" \
 			"$(ANGLE_DEPOT_TOOLS)/gclient" sync --no-history -j $(BUILD_THREADS) \
 			|| { echo 'ERROR: gclient sync 失败（ANGLE DEPS 没拉全）'; exit 1; }; \
 	fi
@@ -1297,9 +1284,6 @@ QEMU_OFFICIAL_BRANCH   ?= main
 # GTK/SPICE 的 Android gl=on 适配（GtkGLArea + 无 GBM 的 spice GL 扫描输出）。
 # 官方 QEMU 树克隆后按需应用；补丁已合入源码树时 --check 失败即跳过。
 QEMU_GL_PATCH       := $(LIMBO_JNI_ROOT)/patches/qemu-v11.0.0-gtk-spice-gl.patch
-# MSYS2/Windows 宿主编译支持：configure 里 meson 路径不能用 `pwd -W`，
-# 安装树脚本不能建符号链接。Linux 上这两处改动无副作用，所以统一应用。
-QEMU_MSYS2_PATCH    := $(LIMBO_JNI_ROOT)/patches/qemu-msys2-host-tools.patch
 
 # AGL 显示后端（Android Surface + EGL）必须先有 opengl：它直接用 epoxy/EGL 的
 # 上下文，而 epoxy 由 gtk4android 前缀提供、virglrenderer 也依赖它。关掉
@@ -1604,12 +1588,6 @@ fetch-qemu:
 	else \
 		echo ">> qemu: GTK/SPICE gl=on 补丁已合入，跳过"; \
 	fi; \
-	if git -C "$(LIMBO_JNI_ROOT)/qemu" apply --check "$(QEMU_MSYS2_PATCH)" 2>/dev/null; then \
-		echo ">> qemu: 应用 MSYS2 主机工具补丁"; \
-		git -C "$(LIMBO_JNI_ROOT)/qemu" apply "$(QEMU_MSYS2_PATCH)"; \
-	else \
-		echo ">> qemu: MSYS2 主机工具补丁已合入，跳过"; \
-	fi; \
 	echo ">> qemu 就绪（补丁已包含在源码里）"
 
 # ---------------------------------------------------------------------------
@@ -1824,13 +1802,9 @@ VULKAN_ANDROID_PLATFORM ?= android-26
 VULKAN_LOADER_ROOT    := $(LIMBO_JNI_ROOT)/vulkan-loader
 VULKAN_HEADERS_ROOT   := $(LIMBO_JNI_ROOT)/vulkan-headers
 VULKAN_HEADERS_PREFIX := $(VULKAN_HEADERS_ROOT)/install
-# 宿主侧 cmake：MSYS2 的 cmake/ninja/gcc 混搭会把 Windows 路径喂给 /bin/sh，
-# 所以统一用 mingw64 的 cmake + ninja（pacman: mingw-w64-x86_64-cmake/ninja）。
-VULKAN_CMAKE          ?= /j/msys64/mingw64/bin/cmake
-VULKAN_NINJA          ?= /j/msys64/mingw64/bin/ninja
-# 交叉编译时 loader 要用宿主 python 解析汇编偏移；MSYS2 的 python3 是 msys
-# 程序，会把 "J:/..." 当成相对路径处理，必须用原生 Windows 的 python.exe。
-VULKAN_PYTHON         ?= $(shell command -v python.exe 2>/dev/null)
+# 宿主侧 cmake/ninja（用于构建 Vulkan-Headers 与交叉编译 loader）。
+VULKAN_CMAKE          ?= cmake
+VULKAN_NINJA          ?= ninja
 VULKAN_LOADER_BUILD   := $(VULKAN_LOADER_ROOT)/build-$(APP_ABI)
 VULKAN_LOADER_SO      := $(VULKAN_LOADER_BUILD)/loader/libvulkan.so
 VULKAN_LOADER_OUT     := $(NDK_PROJECT_PATH)/jniLibs/$(APP_ABI_DIR)/libvulkan_limbo.so
@@ -1878,7 +1852,6 @@ config-vulkan-loader: fetch-vulkan-loader
 		-DCMAKE_BUILD_TYPE=Release -DBUILD_TESTS=OFF -DUPDATE_DEPS=OFF -DENABLE_WERROR=OFF \
 		-DBUILD_WSI_XCB_SUPPORT=OFF -DBUILD_WSI_XLIB_SUPPORT=OFF \
 		-DBUILD_WSI_WAYLAND_SUPPORT=OFF -DBUILD_WSI_DIRECTFB_SUPPORT=OFF \
-		$(if $(VULKAN_PYTHON),-DPython3_EXECUTABLE=$(VULKAN_PYTHON)) \
 		-DVULKAN_HEADERS_INSTALL_DIR="$(VULKAN_HEADERS_PREFIX)" \
 		-DCMAKE_PREFIX_PATH="$(VULKAN_HEADERS_PREFIX)" || exit 1
 

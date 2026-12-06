@@ -765,8 +765,8 @@ clean-virgl:
 #   * 需要 host 的 python3 + mako（Mesa 代码生成），缺失时 config-mesa 直接报错。
 # ---------------------------------------------------------------------------
 fetch-mesa:
-	@if [ "$(USE_VIRGL_ZINK)" != "true" ]; then \
-		echo ">> USE_VIRGL_ZINK=$(USE_VIRGL_ZINK)，跳过 Mesa"; \
+	@if [ "$(USE_VIRGL_ZINK)" != "true" ] && [ "$(USE_TURNIP)" != "true" ]; then \
+		echo ">> USE_VIRGL_ZINK=$(USE_VIRGL_ZINK) USE_TURNIP=$(USE_TURNIP)，跳过 Mesa"; \
 	elif [ -f "$(MESA_SRC_DIR)/meson.build" ]; then \
 		echo ">> Mesa 已存在，跳过"; \
 	else \
@@ -938,6 +938,93 @@ mesa: ndk config-mesa
 	else \
 		echo ">> USE_VIRGL_ZINK=$(USE_VIRGL_ZINK)，跳过 Mesa 构建"; \
 	fi
+
+
+# ---------------------------------------------------------------------------
+# Turnip（Mesa freedreno Vulkan 驱动）——vmvga 3D 的实际渲染后端
+#
+# 设备厂商的 Vulkan blob 只报 1.1.128 且缺 maintenance5/pipeline_library，
+# DXVK 2.x 起不来；Turnip 在 a6xx 上直接报 Vulkan 1.3 且这些扩展全开，是唯一
+# 现实路径。产物 libvulkan_turnip.so 由随包的 Khronos loader 通过
+# VK_ICD_FILENAMES 加载（见 make vulkan-loader 与 vmware_vga_dxvk.c）。
+#
+# 与 zink 那次 Mesa 构建的区别：只要 Vulkan ICD，不要 EGL/GLES/gallium；
+# kmd 用 kgsl（Android 的 /dev/kgsl-3d0 后端，不需要 libdrm）。
+# Mesa 25 起选项由 freedreno-kgsl(布尔) 改成 freedreno-kmds(数组)。
+#
+# 用法：
+#   make fetch-mesa USE_TURNIP=true
+#   make turnip
+# ---------------------------------------------------------------------------
+USE_TURNIP            ?= false
+# Mesa 的代码生成脚本要 mako；MSYS2 的 python3 装不上 mako 的依赖，改用
+# winget 装的 mingw64 python（pacman: mingw-w64-x86_64-python-mako）。
+TURNIP_HOST_BIN_DIR   ?= /j/msys64/mingw64/bin
+# ninja 必须用 MSYS2 的：meson 写进 build.ninja 的重建命令是 /usr/bin/meson，
+# mingw 的 ninja 用 CreateProcess 起不了这个脚本。
+TURNIP_NINJA          ?= /usr/bin/ninja
+TURNIP_BUILD_DIR      := $(MESA_SRC_DIR)/build-turnip-$(APP_ABI)
+TURNIP_INSTALL_DIR    := $(MESA_SRC_DIR)/turnip-install/$(APP_ABI)
+TURNIP_CROSS_FILE     := $(LIMBO_JNI_ROOT)/android-config/meson-turnip-android-cross.ini
+TURNIP_SO             := $(TURNIP_INSTALL_DIR)/lib/libvulkan_freedreno.so
+TURNIP_OUT            := $(NDK_PROJECT_PATH)/jniLibs/$(APP_ABI_DIR)/libvulkan_turnip.so
+# Turnip 在 android 形态下只导出 HMI（hwvulkan HAL 用），而我们的 Khronos
+# loader 需要标准 ICD 入口；vk_instance.c 里早就实现了，只是被导出表藏掉。
+MESA_TURNIP_ICD_PATCH := $(LIMBO_JNI_ROOT)/patches/mesa-turnip-android-icd-symbols.patch
+MESA_TURNIP_ICD_SYM   := $(MESA_SRC_DIR)/src/vulkan/vulkan-android.sym
+
+config-turnip:
+	@if [ "$(USE_TURNIP)" != "true" ]; then \
+		echo ">> USE_TURNIP=$(USE_TURNIP)，跳过 Turnip 配置"; exit 0; \
+	fi; \
+	if [ ! -f "$(MESA_SRC_DIR)/meson.build" ]; then \
+		echo "ERROR: Mesa 源码不存在，先执行 make fetch-mesa USE_TURNIP=true"; exit 1; \
+	fi; \
+	echo ">> Turnip 配置（$(APP_ABI), kmd=kgsl, sdk=$(MESA_PLATFORM_SDK)）"; \
+	if [ -f "$(MESA_TURNIP_ICD_SYM)" ] && \
+	   ! grep -q 'vk_icdGetInstanceProcAddr' "$(MESA_TURNIP_ICD_SYM)"; then \
+		echo ">> Mesa: 给 Turnip 补标准 ICD 导出符号"; \
+		patch -p1 -d "$(MESA_SRC_DIR)" --forward < "$(MESA_TURNIP_ICD_PATCH)" \
+			|| { echo 'ERROR: Turnip 的 ICD 符号补丁没打上'; exit 1; }; \
+	fi; \
+	sed \
+		-e 's|@TOOLCHAIN_CLANG_PREFIX@|$(TOOLCHAIN_CLANG_PREFIX)|g' \
+		-e 's|@TARGET_PREFIX@|$(TARGET_PREFIX)|g' \
+		-e 's|@MESA_PLATFORM_SDK@|$(MESA_PLATFORM_SDK)|g' \
+		-e 's|@MESA_INSTALL_DIR@|$(TURNIP_INSTALL_DIR)|g' \
+		-e 's|@MESA_BUILDTYPE@|$(MESA_BUILDTYPE)|g' \
+		-e 's|@MESON_CPU_FAMILY@|$(MESON_CPU_FAMILY)|g' \
+		-e 's|@MESON_CPU@|$(MESON_CPU)|g' \
+		"$(MESA_CROSS_FILE_TEMPLATE)" > "$(TURNIP_CROSS_FILE)"; \
+	rm -rf "$(TURNIP_BUILD_DIR)" "$(TURNIP_INSTALL_DIR)"; \
+	cd "$(MESA_SRC_DIR)" && PATH="$(TURNIP_HOST_BIN_DIR):$$PATH" \
+		meson setup "$(TURNIP_BUILD_DIR)" . \
+			--cross-file "$(TURNIP_CROSS_FILE)" \
+			--prefix "$(TURNIP_INSTALL_DIR)" \
+			-Dplatforms=android \
+			-Dplatform-sdk-version=$(MESA_PLATFORM_SDK) \
+			-Dandroid-stub=true \
+			-Dgallium-drivers= \
+			-Dvulkan-drivers=freedreno \
+			-Dfreedreno-kmds=kgsl \
+			-Dglx=disabled -Degl=disabled -Dgles1=disabled -Dgles2=disabled \
+			-Dopengl=false -Dgbm=disabled \
+			-Dllvm=disabled -Dlmsensors=disabled -Dvalgrind=disabled \
+			-Dbuild-tests=false -Dtools= || exit 1
+
+turnip: config-turnip
+	@if [ "$(USE_TURNIP)" != "true" ]; then echo ">> USE_TURNIP=$(USE_TURNIP)，跳过 Turnip 构建"; exit 0; fi; \
+	echo ">> Turnip 构建"; \
+	PATH="$(TURNIP_HOST_BIN_DIR):$$PATH" $(TURNIP_NINJA) -C "$(TURNIP_BUILD_DIR)" -j $(BUILD_THREADS) || exit 1; \
+	PATH="$(TURNIP_HOST_BIN_DIR):$$PATH" $(TURNIP_NINJA) -C "$(TURNIP_BUILD_DIR)" install || exit 1; \
+	if [ ! -f "$(TURNIP_SO)" ]; then echo "ERROR: 没有生成 $(TURNIP_SO)"; exit 1; fi; \
+	mkdir -p "$(dir $(TURNIP_OUT))"; \
+	cp -Lf "$(TURNIP_SO)" "$(TURNIP_OUT)" || exit 1; \
+	$(STRIP) "$(TURNIP_OUT)"; \
+	ls -la "$(TURNIP_OUT)"
+
+clean-turnip:
+	-@rm -rf "$(TURNIP_BUILD_DIR)" "$(TURNIP_INSTALL_DIR)" "$(TURNIP_CROSS_FILE)"
 
 clean-mesa:
 	-rm -rf "$(MESA_BUILD_DIR)" "$(MESA_INSTALL_DIR)" "$(MESA_CROSS_FILE)"
@@ -1747,6 +1834,9 @@ VULKAN_PYTHON         ?= $(shell command -v python.exe 2>/dev/null)
 VULKAN_LOADER_BUILD   := $(VULKAN_LOADER_ROOT)/build-$(APP_ABI)
 VULKAN_LOADER_SO      := $(VULKAN_LOADER_BUILD)/loader/libvulkan.so
 VULKAN_LOADER_OUT     := $(NDK_PROJECT_PATH)/jniLibs/$(APP_ABI_DIR)/libvulkan_limbo.so
+# Android 的 nativeLibraryDir 只读且每次安装路径都不同，没法随包放一份
+# library_path 写死的 JSON 清单，所以让 loader 接受直接指向 .so 的条目。
+VULKAN_LOADER_ICD_PATCH := $(LIMBO_JNI_ROOT)/patches/vulkan-loader-direct-icd-path.patch
 
 fetch-vulkan-loader:
 	@if [ ! -d "$(VULKAN_LOADER_ROOT)/.git" ]; then \
@@ -1775,6 +1865,12 @@ config-vulkan-loader: fetch-vulkan-loader
 	else \
 		echo ">> Vulkan-Headers 已安装，跳过"; \
 	fi
+	if [ -f "$(VULKAN_LOADER_ROOT)/loader/loader.c" ] && \
+	   ! grep -q 'Limbo: allow VK_ICD_FILENAMES' "$(VULKAN_LOADER_ROOT)/loader/loader.c"; then \
+		echo ">> Vulkan-Loader: 允许 VK_ICD_FILENAMES 直接指向 ICD .so"; \
+		patch -p1 -d "$(VULKAN_LOADER_ROOT)" --forward < "$(VULKAN_LOADER_ICD_PATCH)" \
+			|| { echo 'ERROR: loader 的直接 ICD 补丁没打上'; exit 1; }; \
+	fi; \
 	echo ">> 配置 Vulkan-Loader ($(APP_ABI), $(VULKAN_ANDROID_PLATFORM))"; \
 	$(VULKAN_CMAKE) -S "$(VULKAN_LOADER_ROOT)" -B "$(VULKAN_LOADER_BUILD)" -G Ninja \
 		-DCMAKE_TOOLCHAIN_FILE=$(NDK_ROOT)/build/cmake/android.toolchain.cmake \

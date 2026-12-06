@@ -1,0 +1,16 @@
+--- a/src/vulkan/vulkan-android.sym
++++ b/src/vulkan/vulkan-android.sym
+@@ -5,6 +5,13 @@
+ 		# instance of struct hwvulkan_module_t.
+ 		HMI;
+ 
++		# Limbo: Turnip 同时被随包的 Khronos loader 通过 VK_ICD_FILENAMES 加载，
++		# 需要标准 ICD 入口；HMI 只有 Android 的 hwvulkan HAL 才会去找。
++		# 这两个入口在 vk_instance.c 里本来就编进了库，只是被导出表藏掉了。
++		vk_icdGetInstanceProcAddr;
++		vk_icdGetPhysicalDeviceProcAddr;
++		vk_icdNegotiateLoaderICDInterfaceVersion;
++
+ 	local:
+ 		# When static linking LLVM, all its symbols are public API.
+ 		# That may cause symbol collision, so explicitly demote everything.

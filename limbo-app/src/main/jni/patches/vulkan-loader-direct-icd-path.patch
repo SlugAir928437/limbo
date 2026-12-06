@@ -1,0 +1,21 @@
+--- a/loader/loader.c
++++ b/loader/loader.c
+@@ -3651,7 +3651,17 @@
+     for (uint32_t i = 0; i < manifest_files.count; i++) {
+         VkResult icd_res = VK_SUCCESS;
+ 
+-        icd_res = loader_parse_icd_manifest(inst, manifest_files.list[i], &icd_details[i], skipped_portability_drivers);
++        // Limbo: allow VK_ICD_FILENAMES / VK_DRIVER_FILES to name an ICD shared
++        // library directly. An Android app's native library directory is
++        // read-only and differs per install, so a JSON manifest with a fixed
++        // absolute library_path cannot be shipped alongside the ICD.
++        size_t manifest_len = strlen(manifest_files.list[i]);
++        if (manifest_len > 3 && strcmp(manifest_files.list[i] + manifest_len - 3, ".so") == 0) {
++            icd_details[i].full_library_path = manifest_files.list[i];
++            icd_details[i].version = 0;
++        } else {
++            icd_res = loader_parse_icd_manifest(inst, manifest_files.list[i], &icd_details[i], skipped_portability_drivers);
++        }
+         if (VK_ERROR_OUT_OF_HOST_MEMORY == icd_res) {
+             res = icd_res;
+             goto out;

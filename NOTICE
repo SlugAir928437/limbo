@@ -201,12 +201,47 @@ present 模式选择、swapchain 生命周期）。本项目只实现 Vulkan WSI
 libvulkan 完成。原始实现的版权归 Llerey/panvk-kbase-android 的贡献者所有。
 limbo 侧实现者：FreshingAir（Limbo Emulator Project），2026-11-21。
 
+另：`make turnip` 复用同一次 fetch 的 Mesa 源码，只编 freedreno Vulkan
+驱动（Turnip，kmd=kgsl），产物 libvulkan_turnip.so 由随包的 Khronos loader
+通过 VK_ICD_FILENAMES 加载（见第 14 项）。补丁
+limbo-app/src/main/jni/patches/mesa-turnip-android-icd-symbols.patch 往
+src/vulkan/vulkan-android.sym 补了 3 个标准 ICD 导出符号，许可证沿用 Mesa 上游。
+
+--------------------------------------------------------------------------------
+13. DXVK（D3D9/D3D11 → Vulkan 翻译层）
+许可证：zlib/libpng（全文见 LICENSES/zlib-dxvk.txt）
+地址：https://github.com/doitsujin/dxvk
+说明：qemu-vmvga 的 3D 后端。QEMU 把客户机的 SVGA3D 命令流交给
+libdxvk_d3d9.so，由 DXVK 翻译成 Vulkan 调用后上屏；`make dxvk` 在构建期
+下载 DXVK v2.7.1 源码并编译，产物 libdxvk_d3d9.so、libdxvk_d3d11.so、
+libdxvk_dxgi.so 随 APK 分发。本项目不随仓库分发 DXVK 源码；
+limbo-app/src/main/jni/patches/ 下的 dxvk-headless-swapchain.patch（没有窗口
+表面时改为直读回像素）与 dxvk-vulkan-loader-override.patch（允许通过
+DXVK_VULKAN_LIBRARY 指定自定义 loader）是对其源码的本地修改，许可证沿用
+上游，不构成新的授权。
+limbo 侧修改者：FreshingAir（Limbo Emulator Project），2026-12-06。
+
+--------------------------------------------------------------------------------
+14. Vulkan-Loader（Khronos 官方 Vulkan 加载器）
+许可证：Apache-2.0（全文见 LICENSES/Apache-2.0.txt）
+地址：https://github.com/KhronosGroup/Vulkan-Loader
+说明：设备厂商的 Vulkan 驱动若只报 1.1/1.2，DXVK 2.x 会直接拒绝启动；
+随包一份 loader（v1.3.261，上游最后一个支持 Android 构建的版本）后，程序
+可用 VK_ICD_FILENAMES 指向自带 ICD（Turnip）。`make vulkan-loader` 在构建期
+下载并编译，产物 libvulkan_limbo.so 随 APK 分发。本项目不随仓库分发
+Vulkan-Loader 源码；patches/vulkan-loader-direct-icd-path.patch 是对其源码的
+本地修改（允许 VK_ICD_FILENAMES 直接指向 .so，而不必放一份 library_path
+写死的 JSON 清单），许可证沿用上游。
+limbo 侧修改者：FreshingAir（Limbo Emulator Project），2026-12-06。
+
 --------------------------------------------------------------------------------
 许可证兼容性
 --------------------------------------------------------------------------------
 本项目采用 GPLv3 作为主要许可证。以上第三方组件的许可证均与 GPLv3 兼容；
 其中第 9 项固件为独立程序，与应用一并分发，适用其自身许可。
 各依赖项的原许可证全文见 LICENSES/ 目录。
+APK 内实际随包的 DXVK（zlib）、Vulkan-Loader（Apache-2.0）、Mesa
+（MIT，含 Turnip）均为宽松许可，可与 GPLv3 组合分发。
 
 --------------------------------------------------------------------------------
 最终用户提示

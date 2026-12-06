@@ -31,8 +31,9 @@ Limbo 是一款运行在 Android 上的虚拟机模拟器，基于 [QEMU](https:
 `LIMBO_VULKAN_ICD`（ICD），没有则退回与 `qemu-system-*` 同目录的
 `libvulkan_limbo.so`、`libvulkan_turnip.so`；命中后把 loader 路径同步给
 DXVK 的 `DXVK_VULKAN_LIBRARY`，把 Turnip 挂到 `VK_ICD_FILENAMES`，然后才做
-Vulkan 能力探测。三者缺任意一个都会退回「无 3D」路径（客户机侧表现为 2D
-显示，装 VMware Tools 之后的 3D 桌面会黑屏）。
+Vulkan 能力探测。在厂商 Vulkan 只报 1.1/1.2 的机器上，三者缺任意一个都会
+退回「无 3D」路径（客户机侧表现为 2D 显示，装 VMware Tools 之后的 3D 桌面
+会黑屏）。
 
 已知限制：
 

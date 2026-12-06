@@ -117,6 +117,11 @@ jobs:
       # 的 EGL/GLES 入口切到 Mesa zink。zink 只是 virgl 的渲染后端，所以
       # USE_VIRGL=false（GTK 关闭）时也一并关掉；ia64 任务由 Makefile 强制关闭。
       USE_VIRGL_ZINK: ${{ github.event.inputs.use_gtk == 'false' && 'false' || github.event.inputs.use_zink || 'true' }}
+      # Turnip（Mesa 的 freedreno Vulkan 驱动）与随包 Vulkan-Loader：默认【编译】。
+      # 厂商 Vulkan 驱动普遍只报 1.1/1.2，DXVK 2.x 要 1.3 + maintenance5 +
+      # pipeline_library，只有 Turnip 能在 Adreno 上满足；loader 负责通过
+      # VK_ICD_FILENAMES 加载 Turnip（见 jni/Makefile 的 vulkan-loader / turnip）。
+      USE_TURNIP: 'true'
       # EDK2 客户机 UEFI 固件默认【不编译】；需要时在手动触发时把 build_edk2
       # 选为 true（Makefile 侧对应 USE_EDK2=true）。
       USE_EDK2: ${{ github.event.inputs.build_edk2 || 'false' }}
@@ -410,6 +415,25 @@ jobs:
         run: |
           set -o pipefail
           make install 2>&1 | tee "$LOGDIR/20-install.log"
+
+      # vmvga 3D 需要的两个随包 Vulkan 组件，产物直接写进 jniLibs。
+      #   vulkan-loader -> libvulkan_limbo.so（Khronos loader v1.3.261，带
+      #                    「VK_ICD_FILENAMES 可直指 .so」补丁）
+      #   turnip        -> libvulkan_turnip.so（Mesa 25.2 freedreno，kmd=kgsl）
+      # ia64 任务没有 3D 需求，跳过。
+      - name: 20b/22 构建随包 Vulkan-Loader（make vulkan-loader）
+        if: env.BUILD_GUEST != 'ia64-softmmu'
+        working-directory: limbo-app/src/main/jni
+        run: |
+          set -o pipefail
+          make vulkan-loader 2>&1 | tee "$LOGDIR/20b-vulkan-loader.log"
+
+      - name: 20c/22 构建 Turnip（make turnip USE_TURNIP=true）
+        if: env.BUILD_GUEST != 'ia64-softmmu' && env.USE_TURNIP == 'true'
+        working-directory: limbo-app/src/main/jni
+        run: |
+          set -o pipefail
+          make turnip USE_TURNIP=true 2>&1 | tee "$LOGDIR/20c-turnip.log"
 
       # EDK2（TianoCore）客户机 UEFI 固件。默认【不编译】：只有 USE_EDK2=true
       # （手动触发时将 build_edk2 选为 true）时才执行。固件与 host ABI 无关、只与

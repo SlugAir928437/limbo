@@ -947,6 +947,9 @@ mesa: ndk config-mesa
 #   make turnip
 # ---------------------------------------------------------------------------
 USE_TURNIP            ?= false
+# 随包 Vulkan loader：DXVK 要一个认 VK_ICD_FILENAMES 的 loader 才能加载
+# 自定义 ICD（Turnip），所以默认跟随 DXVK 一起构建。
+VULKAN_LOADER_ENABLED ?= $(DXVK_ENABLED)
 TURNIP_BUILD_DIR      := $(MESA_SRC_DIR)/build-turnip-$(APP_ABI)
 TURNIP_INSTALL_DIR    := $(MESA_SRC_DIR)/turnip-install/$(APP_ABI)
 TURNIP_CROSS_FILE     := $(LIMBO_JNI_ROOT)/android-config/meson-turnip-android-cross.ini
@@ -1260,10 +1263,38 @@ ifeq ($(DXVK_ENABLED),true)
 	make config-dxvk
 	make dxvk
 endif
+# 随包 Vulkan-Loader 与 Turnip ICD 都不参与 QEMU 编译，运行时由 QEMU 按
+# 同目录名自动发现（见 vmware_vga_dxvk.c），所以在 install 之前构建即可。
+# 缺了它们时 vmvga 会退回系统 loader + 厂商 ICD，3D 直接不可用。
+ifeq ($(VULKAN_LOADER_ENABLED),true)
+	make config-vulkan-loader
+	make vulkan-loader
+endif
+ifeq ($(USE_TURNIP),true)
+	make config-turnip
+	make turnip
+endif
 	make config-qemu
 	make qemu
 	make ncat
 	make install
+# 3D 随包件自检。DXVK 开着但 jniLibs 里没有 loader/ICD 时，APK 装到 Adreno
+# 机器上会静默退回系统 loader（厂商驱动多为 1.1/1.2）→ DXVK 拒绝初始化 →
+# vmvga 黑屏，而构建阶段一句提示都没有。这里把它变成显式告警。
+ifeq ($(DXVK_ENABLED),true)
+	@libs="$(NDK_PROJECT_PATH)/jniLibs/$(APP_ABI_DIR)"; \
+	miss=""; \
+	[ -f "$$libs/libvulkan_limbo.so" ] || miss="$$miss libvulkan_limbo.so"; \
+	[ -f "$$libs/libvulkan_turnip.so" ] || miss="$$miss libvulkan_turnip.so"; \
+	if [ -n "$$miss" ]; then \
+		echo "WARNING: 3D 随包件缺失:$$miss"; \
+		echo "         vmvga 会退回系统 loader + 厂商 ICD；厂商 Vulkan 只有 1.1/1.2 时"; \
+		echo "         DXVK 初始化失败，Win7 装 VMware Tools 后黑屏。"; \
+		[ "$(USE_TURNIP)" = "true" ] || echo "         本次 USE_TURNIP=$(USE_TURNIP)，没有编 Turnip。"; \
+	else \
+		echo ">> 3D 随包件齐全（libvulkan_limbo.so + libvulkan_turnip.so）"; \
+	fi
+endif
 # EDK2 客户机固件：与 BUILD_HOST 无关，只为当前 BUILD_GUEST 对应的客户机架构
 # 构建一份 UEFI 固件并部署到 assets/roms/。【默认不编译】：USE_EDK2 在
 # android-limbo-config.mak 里默认为 false，需要时 export USE_EDK2=true。
@@ -1880,7 +1911,7 @@ ndk-gdb:
 	$(COPY_GDB_SETUP_LIBS)
 	$(ndkgdb) --attach $(PKG_NAME) --verbose -t
 
-distclean: clean-qemu clean-ffi clean-glib clean-pixman clean-slirp clean-spice clean-gtk clean-virgl clean-mesa clean-angle clean-dxvk clean-ncat clean-edk2 clean-symbols clean-ndk
+distclean: clean-qemu clean-ffi clean-glib clean-pixman clean-slirp clean-spice clean-gtk clean-virgl clean-mesa clean-angle clean-dxvk clean-ncat clean-edk2 clean-symbols clean-ndk clean-vulkan-loader clean-turnip
 
 clean: 
 	make clean-qemu 

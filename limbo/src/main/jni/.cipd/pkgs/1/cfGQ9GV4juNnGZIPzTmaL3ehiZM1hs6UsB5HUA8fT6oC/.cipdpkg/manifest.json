@@ -1,0 +1,14 @@
+{
+  "format_version": "1.1",
+  "package_name": "chromium/third_party/android_build_tools/aapt2",
+  "install_mode": "copy",
+  "actual_install_mode": "copy",
+  "files": [
+    {
+      "name": "aapt2",
+      "size": 6448048,
+      "executable": true,
+      "hash": "XC0fjHp4gJvdrJvphrKPHVnF17xtPCjOWKbdE_8yi9UC"
+    }
+  ]
+}

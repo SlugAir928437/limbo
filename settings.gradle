@@ -24,5 +24,8 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "Limbo FA"
-include ':limbo-app'
-include ':limbo-app:filepicker'
+include ':limbo'
+include ':limbo:filepicker'
+include ':limbo-x86'
+include ':limbo-arm'
+include ':limbo-ia64'

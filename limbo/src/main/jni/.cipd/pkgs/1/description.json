@@ -1,0 +1,4 @@
+{
+  "subdir": "angle/third_party/android_build_tools/aapt2/cipd",
+  "package_name": "chromium/third_party/android_build_tools/aapt2"
+}

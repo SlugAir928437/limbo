@@ -1,0 +1,178 @@
+<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <PreferenceCategory android:title="@string/pref_title_files">
+        <CheckBoxPreference
+            android:defaultValue="false"
+            android:key="EnableLegacyFileManager"
+            android:summary="@string/EnableLegacyFileManagerSummary"
+            android:title="@string/EnableLegacyFileManager" />
+    </PreferenceCategory>
+
+    <PreferenceCategory android:title="@string/pref_title_screen">
+        <ListPreference
+            android:defaultValue="0"
+            android:entries="@array/orientationLabels"
+            android:entryValues="@array/orientationValues"
+            android:key="orientationPref"
+            android:summary="@string/orientation"
+            android:title="@string/orientation" />
+
+        <!-- 显卡渲染后端：QEMU + virglrenderer 走 libepoxy 加载的 EGL/GLES 实现。
+             选 ANGLE 时改用 libEGL_angle.so / libGLESv2_angle.so；选 Zink 时改用
+             随包分发的 Mesa libEGL_zink.so / libGLESv2_zink.so。下次启动 VM 生效。 -->
+        <ListPreference
+            android:defaultValue="0"
+            android:entries="@array/virglBackendLabels"
+            android:entryValues="@array/virglBackendValues"
+            android:key="virglRenderBackend"
+            android:summary="@string/virglBackendSummary"
+            android:title="@string/virglBackend" />
+
+        <!-- vmvga 3D 的 Vulkan 实现来源：随包 Khronos loader + Turnip/PanVK
+             ICD，或设备系统的 libvulkan.so + 厂商 ICD。下次启动 VM 生效。 -->
+        <ListPreference
+            android:defaultValue="bundled"
+            android:entries="@array/vulkanLoaderLabels"
+            android:entryValues="@array/vulkanLoaderValues"
+            android:key="vulkanLoader"
+            android:summary="@string/vulkanLoaderSummary"
+            android:title="@string/vulkanLoader" />
+
+        <CheckBoxPreference
+            android:defaultValue="false"
+            android:key="AlwaysShowMenuToolbar"
+            android:summary="@string/AlwaysShowToolbar"
+            android:title="@string/AlwaysToolbar" />
+
+        <CheckBoxPreference
+            android:defaultValue="true"
+            android:key="ShowFullscreen"
+            android:summary="@string/pref_summary_show_fullscreen"
+            android:title="@string/pref_title_fullscreen" />
+
+        <!-- 仅显示方式选择 GTK 时生效：打开后 GTK 以 full-screen=off 启动，
+             在窗口内显示 QEMU 自带的菜单栏。 -->
+        <CheckBoxPreference
+            android:defaultValue="false"
+            android:key="gtkShowMenubar"
+            android:summary="@string/GtkShowMenubarSummary"
+            android:title="@string/GtkShowMenubar" />
+
+        <ListPreference
+            android:defaultValue="3"
+            android:entries="@array/keyMapperLabels"
+            android:entryValues="@array/keyMapperValues"
+            android:key="keyMapperSize"
+            android:summary="@string/KeyMapperButtonLayout"
+            android:title="@string/KeyMapperLayout" />
+
+        <CheckBoxPreference
+            android:defaultValue="false"
+            android:key="preventMouseOutOfBounds"
+            android:summary="@string/PreventMouseDescr"
+            android:title="@string/PreventMouseOutOfBounds" />
+
+        <ListPreference
+            android:defaultValue="100"
+            android:entries="@array/keyPressDelayLabels"
+            android:entryValues="@array/keyPressDelayValues"
+            android:key="keyPressDelay"
+            android:summary="@string/keyPressDelaySummary"
+            android:title="@string/keyPressDelay" />
+
+        <ListPreference
+            android:defaultValue="100"
+            android:entries="@array/mouseButtonDelayLabels"
+            android:entryValues="@array/mouseButtonDelayValues"
+            android:key="mousePressDelay"
+            android:summary="@string/mouseButtonDelaySummary"
+            android:title="@string/mouseButtonDelay" />
+
+    </PreferenceCategory>
+    <PreferenceCategory android:title="@string/pref_title_advanced">
+        <CheckBoxPreference
+            android:defaultValue="false"
+            android:key="HighPrio"
+            android:summary="@string/RunVMThreadHighPriority"
+            android:title="@string/HighPriority" />
+
+        <!-- 看门狗绑定的物理核心（仅 KVM）：按设备实际在线 CPU 逐个列出，用户
+             可多选；一个都不选表示自动选簇。 -->
+        <MultiSelectListPreference
+            android:dialogTitle="@string/WatchdogCpuAffinity"
+            android:key="watchdogCpuAffinity"
+            android:summary="@string/WatchdogCpuAffinitySummaryDefault"
+            android:title="@string/WatchdogCpuAffinity" />
+    </PreferenceCategory>
+
+    <PreferenceCategory android:title="@string/pref_title_qmp">
+        <CheckBoxPreference
+            android:defaultValue="true"
+            android:key="enableQMP"
+            android:summary="@string/EnableQMPServerSummary"
+            android:title="@string/EnableQMPServer" />
+
+        <CheckBoxPreference
+            android:defaultValue="false"
+            android:dependency="enableQMP"
+            android:key="enableExternalQMP"
+            android:summary="@string/AllowExternalQMPConnectionsSummary"
+            android:title="@string/AllowExternalQMPConnections" />
+
+    </PreferenceCategory>
+    <PreferenceCategory android:title="@string/pref_title_vnc">
+
+        <CheckBoxPreference
+            android:defaultValue="false"
+            android:dependency="enableQMP"
+            android:key="enableVNCPassword"
+            android:summary="@string/EnableVNCPassword"
+            android:title="@string/EnableVNCPassword" />
+
+        <Preference
+            android:dependency="enableVNCPassword"
+            android:key="vncPass"
+            android:summary="@string/SetVNCPassword"
+            android:title="@string/SetVNCPassword" />
+
+        <CheckBoxPreference
+            android:defaultValue="false"
+            android:dependency="enableQMP"
+            android:key="enableExternalVNC"
+            android:summary="@string/AllowExternalVNCSummary"
+            android:title="@string/AllowExternalVNCConnections" />
+
+    </PreferenceCategory>
+
+    <PreferenceCategory android:title="@string/pref_title_spice">
+
+        <CheckBoxPreference
+            android:defaultValue="false"
+            android:key="enableSPICEPassword"
+            android:summary="@string/EnableSPICEPassword"
+            android:title="@string/EnableSPICEPassword" />
+
+        <Preference
+            android:dependency="enableSPICEPassword"
+            android:key="spicePass"
+            android:summary="@string/SetSPICEPassword"
+            android:title="@string/SetSPICEPassword" />
+
+        <CheckBoxPreference
+            android:defaultValue="false"
+            android:key="enableExternalSPICE"
+            android:summary="@string/AllowExternalSPICESummary"
+            android:title="@string/AllowExternalSPICEConnections" />
+
+    </PreferenceCategory>
+
+    <PreferenceCategory android:title="@string/pref_title_disk">
+        <ListPreference
+            android:defaultValue="@string/Default"
+            android:entries="@array/diskCacheLabels"
+            android:entryValues="@array/diskCacheValues"
+            android:key="diskCachePref"
+            android:summary="@string/diskCacheSummary"
+            android:title="@string/diskCache" />
+    </PreferenceCategory>
+</PreferenceScreen>

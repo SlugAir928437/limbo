@@ -282,7 +282,7 @@ endif
 
 export
 
-.PHONY: limbo symbols clean-symbols clean distclean clean-ndk createdirs pkg-config-link clean-ffi clean-glib clean-qemu clean-pixman clean-slirp clean-spice clean-gtk clean-virgl clean-mesa ncat clean-ncat fetch fetch-glib fetch-libffi fetch-pixman fetch-sdl2 fetch-slirp fetch-openssl fetch-libjpeg fetch-spice-protocol fetch-spice fetch-qemu fetch-gtk4android fetch-virgl fetch-mesa fetch-dxvk config-virgl config-mesa virgl mesa config-dxvk dxvk clean-dxvk edk2 fetch-edk2 clean-edk2 fetch-angle config-angle angle clean-angle
+.PHONY: limbo symbols clean-symbols clean distclean clean-ndk createdirs pkg-config-link clean-ffi clean-glib clean-qemu clean-pixman clean-slirp clean-spice clean-gtk clean-virgl clean-mesa ncat clean-ncat fetch fetch-glib fetch-libffi fetch-pixman fetch-sdl2 fetch-slirp fetch-openssl fetch-libjpeg fetch-spice-protocol fetch-spice fetch-qemu fetch-gtk4android fetch-virgl fetch-mesa fetch-dxvk config-virgl config-mesa virgl mesa config-dxvk dxvk clean-dxvk edk2 fetch-edk2 clean-edk2 fetch-angle config-angle angle clean-angle fetch-panvk panvk clean-panvk
 
 default: limbo
 	
@@ -1006,6 +1006,7 @@ config-turnip:
 			-Dplatforms=android \
 			-Dplatform-sdk-version=$(MESA_PLATFORM_SDK) \
 			-Dandroid-stub=true \
+			-Dandroid-strict=false \
 			-Dgallium-drivers= \
 			-Dvulkan-drivers=freedreno \
 			-Dfreedreno-kmds=kgsl \
@@ -1027,6 +1028,78 @@ turnip: config-turnip
 
 clean-turnip:
 	-@rm -rf "$(TURNIP_BUILD_DIR)" "$(TURNIP_INSTALL_DIR)" "$(TURNIP_CROSS_FILE)" "$(TURNIP_PKG_CONFIG_DIR)"
+
+# ---------------------------------------------------------------------------
+# PanVK（Mesa panfrost Vulkan 驱动）——Mali GPU 上的 vmvga 3D 后端
+#
+# Turnip 只认 kgsl（Adreno），Mali 设备上拿不到任何物理设备，DXVK 初始化失败
+# 后整屏黑。Winlator 一类方案在 Mali 上用的就是 PanVK：直接对厂商的
+# mali_kbase（/dev/mali0）说话，不需要 root / 自定义内核。
+#
+# 与 Turnip 不同，这里不在本仓库编 Mesa——PanVK 的 kbase 后端是一整套针对
+# 特定 Mesa 版本维护的补丁栈（GPU 代数、CSF/JM 前端、per-arch profile），自己
+# 维护一份不现实。改为在构建期拉取上游发布的“通用” Android aarch64 ICD，
+# 和 Winlator 从驱动仓库取预编译驱动的做法一致；版本与 sha256 都钉死。
+#
+# 产物 libvulkan_panvk.so 与 Turnip 并列，QEMU 把两者同时挂进
+# VK_ICD_FILENAMES（Turnip:PanVK），由 loader 各自枚举，拿不到设备的一方被跳过
+# （见 hw/display/vmware_vga_dxvk.c）。
+#
+# 下载或校验失败会直接终止构建，避免打出“看着有 PanVK、实际没打进去”的 APK。
+# 用法：
+#   make fetch-panvk && make panvk
+# ---------------------------------------------------------------------------
+USE_PANVK             ?= false
+ifeq ($(DXVK_ENABLED)$(USE_PANVK),truetrue)
+PANVK_ENABLED         := true
+else
+PANVK_ENABLED         := false
+endif
+PANVK_TAG             ?= panvk-kbase-v26.3.1
+PANVK_ASSET           ?= libvulkan_panfrost-android-aarch64.so
+# 上游 release 资产自带的 digest（sha256），防止半截下载或资产被替换。
+PANVK_SHA256          ?= 62c2b3f98ca987d5ab50b6f01e2d2c1c5b3ee995fe93666aa5da9415f65c3348
+PANVK_URL             ?= https://github.com/zenithblue-oss/panvk-kbase-android/releases/download/$(PANVK_TAG)/$(PANVK_ASSET)
+PANVK_DOWNLOAD_DIR    := $(LIMBO_JNI_ROOT)/panvk
+PANVK_DOWNLOAD        := $(PANVK_DOWNLOAD_DIR)/$(PANVK_ASSET)
+PANVK_OUT             := $(NDK_PROJECT_PATH)/jniLibs/$(APP_ABI_DIR)/libvulkan_panvk.so
+
+fetch-panvk:
+	@if [ "$(PANVK_ENABLED)" != "true" ]; then \
+		echo ">> USE_PANVK=$(USE_PANVK) DXVK_ENABLED=$(DXVK_ENABLED)，跳过 PanVK"; exit 0; \
+	fi; \
+	if [ "$(APP_ABI)" != "arm64-v8a" ]; then \
+		echo ">> PanVK 预编译包只有 arm64-v8a，$(APP_ABI) 跳过"; exit 0; \
+	fi; \
+	sha() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$$1" | awk '{print $$1}'; else shasum -a 256 "$$1" | awk '{print $$1}'; fi; }; \
+	if [ -f "$(PANVK_DOWNLOAD)" ] && [ "$$(sha "$(PANVK_DOWNLOAD)")" = "$(PANVK_SHA256)" ]; then \
+		echo ">> PanVK 已下载且校验通过，跳过"; exit 0; \
+	fi; \
+	mkdir -p "$(PANVK_DOWNLOAD_DIR)"; \
+	rm -f "$(PANVK_DOWNLOAD)" "$(PANVK_DOWNLOAD).part"; \
+	echo ">> GET $(PANVK_URL)"; \
+	curl -fL --retry 3 --retry-delay 2 -o "$(PANVK_DOWNLOAD).part" "$(PANVK_URL)" \
+		|| { rm -f "$(PANVK_DOWNLOAD).part"; echo 'ERROR: PanVK 下载失败'; exit 1; }; \
+	got=$$(sha "$(PANVK_DOWNLOAD).part"); \
+	if [ "$$got" != "$(PANVK_SHA256)" ]; then \
+		rm -f "$(PANVK_DOWNLOAD).part"; \
+		echo "ERROR: PanVK 校验失败（期望 $(PANVK_SHA256)，实际 $$got）"; exit 1; \
+	fi; \
+	mv -f "$(PANVK_DOWNLOAD).part" "$(PANVK_DOWNLOAD)"; \
+	echo ">> PanVK $(PANVK_TAG) 就绪"
+
+panvk: fetch-panvk
+	@if [ "$(PANVK_ENABLED)" != "true" ]; then \
+		echo ">> USE_PANVK=$(USE_PANVK) DXVK_ENABLED=$(DXVK_ENABLED)，跳过 PanVK 部署"; exit 0; \
+	fi; \
+	if [ "$(APP_ABI)" != "arm64-v8a" ]; then exit 0; fi; \
+	mkdir -p "$(dir $(PANVK_OUT))"; \
+	cp -Lf "$(PANVK_DOWNLOAD)" "$(PANVK_OUT)" || exit 1; \
+	$(STRIP) "$(PANVK_OUT)"; \
+	ls -la "$(PANVK_OUT)"
+
+clean-panvk:
+	-@rm -rf "$(PANVK_DOWNLOAD_DIR)" "$(PANVK_OUT)"
 
 clean-mesa:
 	-rm -rf "$(MESA_BUILD_DIR)" "$(MESA_INSTALL_DIR)" "$(MESA_CROSS_FILE)"
@@ -1274,6 +1347,11 @@ ifeq ($(USE_TURNIP),true)
 	make config-turnip
 	make turnip
 endif
+# PanVK 只服务 Mali 设备；和 Turnip 并列随包，运行时由 QEMU 一起挂给
+# Vulkan loader（见 vmware_vga_dxvk.c）。没开 USE_PANVK 时什么都不做。
+ifeq ($(PANVK_ENABLED),true)
+	make panvk
+endif
 	make config-qemu
 	make qemu
 	make ncat
@@ -1293,6 +1371,11 @@ ifeq ($(DXVK_ENABLED),true)
 		[ "$(USE_TURNIP)" = "true" ] || echo "         本次 USE_TURNIP=$(USE_TURNIP)，没有编 Turnip。"; \
 	else \
 		echo ">> 3D 随包件齐全（libvulkan_limbo.so + libvulkan_turnip.so）"; \
+		if [ -f "$$libs/libvulkan_panvk.so" ]; then \
+			echo ">> 另含 PanVK（Mali）: libvulkan_panvk.so"; \
+		elif [ "$(USE_PANVK)" = "true" ]; then \
+			echo "WARNING: USE_PANVK=true 但 jniLibs 里没有 libvulkan_panvk.so（Mali 设备仍会黑屏）"; \
+		fi; \
 	fi
 endif
 # EDK2 客户机固件：与 BUILD_HOST 无关，只为当前 BUILD_GUEST 对应的客户机架构
@@ -1454,7 +1537,7 @@ EDK2_ENV = EDK2_FIRMWARE_DIR="$(EDK2_FIRMWARE_DIR)" EDK2_GIT_URL="$(EDK2_GIT_URL
 	EDK2_TAG="$(EDK2_TAG)" EDK2_TOOLCHAIN="$(EDK2_TOOLCHAIN)" \
 	BUILD_THREADS="$(BUILD_THREADS)" bash "$(EDK2_SCRIPT)"
 
-fetch: fetch-glib fetch-libffi fetch-pixman $(if $(filter true,$(USE_SDL)),fetch-sdl2) fetch-slirp $(SPICE_FETCH_TARGETS) $(if $(filter true,$(USE_GTK)),fetch-gtk4android) fetch-virgl fetch-qemu $(if $(filter true,$(DXVK_ENABLED)),fetch-dxvk) $(if $(filter true,$(USE_EDK2)),fetch-edk2) $(if $(filter true,$(USE_ANGLE)),fetch-angle) $(if $(filter true,$(USE_VIRGL_ZINK)),fetch-mesa)
+fetch: fetch-glib fetch-libffi fetch-pixman $(if $(filter true,$(USE_SDL)),fetch-sdl2) fetch-slirp $(SPICE_FETCH_TARGETS) $(if $(filter true,$(USE_GTK)),fetch-gtk4android) fetch-virgl fetch-qemu $(if $(filter true,$(DXVK_ENABLED)),fetch-dxvk) $(if $(filter true,$(PANVK_ENABLED)),fetch-panvk) $(if $(filter true,$(USE_EDK2)),fetch-edk2) $(if $(filter true,$(USE_ANGLE)),fetch-angle) $(if $(filter true,$(USE_VIRGL_ZINK)),fetch-mesa)
 
 fetch-virgl:
 	@if [ "$(USE_VIRGL)" != "true" ]; then \
@@ -1632,23 +1715,22 @@ fetch-qemu:
 #     的 SDL2。
 #   * APK 只能打包 lib*.so：config-dxvk 会把 meson.build 里的 so 版本后缀清空，
 #     让 SONAME / DT_NEEDED 都是 libdxvk_*.so，避免带 .so.0 的文件无法进 APK。
-#   * 多版本产物按版本号后缀命名（1.10.3 -> libdxvk_d3d9_1103.so），由 vmvga
+#   * 多版本产物按版本号后缀命名（3.0.1 -> libdxvk_d3d9_301.so），由 vmvga
 #     的 dxvk-version 属性在运行时挑选：
-#         -device vmvga,dxvk-version=1.10.3
+#         -device vmvga,dxvk-version=3.0.1
 #     DXVK_DEFAULT_VERSION 的产物会再拷一份成不带后缀的 libdxvk_d3d9.so，
 #     作为没指定版本（或指定了 APK 里没有的版本）时的默认构建。
-#   * 注意：上游只有 2.7.0 及以后的版本带 native（SDL2 WSI）构建选项，更老的
-#     版本（如 1.10.3）没有 ELF 形式的 libdxvk_d3d9.so，会在 config 阶段被跳过
-#     并给出提示，不会让整个构建失败。
+#   * 2.7.1 是默认构建；3.0.1 同时构建一份供设置里切换。DXVK 3.0 改了
+#     dxvk_device_info.cpp 的上下文，config-dxvk 会按版本挑
+#     dxvk-3.0.1-*.patch；以后再加 3.x 版本时先确认这些补丁还打得上去。
 # 开关：USE_DXVK（默认 true）；USE_SDL=false 或 IA64 客户机时自动关闭。
 # 用法：
-#   make dxvk                                  # 只构建 DXVK_VERSIONS 的默认值
-#   make dxvk DXVK_VERSIONS="2.7.1 1.10.3"    # 多版本（第一个是默认构建）
+#   make dxvk                                  # 构建 DXVK_VERSIONS 里的全部版本
+#   make dxvk DXVK_VERSIONS="2.7.1 3.0.1"    # 多版本（第一个是默认构建）
 # ---------------------------------------------------------------------------
 DXVK_URL      ?= https://github.com/doitsujin/dxvk.git
-DXVK_TAG      ?= v2.7.1
 # 要构建的版本列表（不带 v 前缀），第一个是默认构建。
-DXVK_VERSIONS        ?= $(patsubst v%,%,$(DXVK_TAG))
+DXVK_VERSIONS        ?= 2.7.1 3.0.1
 DXVK_DEFAULT_VERSION ?= $(firstword $(DXVK_VERSIONS))
 # vmvga 从不 Present D3D9 的隐式 swapchain；Android Vulkan 驱动（如 Mali）
 # 没有 VK_EXT_headless_surface，若照常创建会直接导致 D3D9 设备创建失败。
@@ -1657,7 +1739,14 @@ DXVK_SWAPCHAIN_PATCH := $(LIMBO_JNI_ROOT)/patches/dxvk-headless-swapchain.patch
 # DXVK 自己按名字 dlopen libvulkan.so，Android 的系统 loader 只解析 vendor ICD，
 # 要换成 Turnip 一类实现，只能让它按 DXVK_VULKAN_LIBRARY 的路径加载。
 DXVK_VULKAN_LIBRARY_PATCH := $(LIMBO_JNI_ROOT)/patches/dxvk-vulkan-loader-override.patch
-DXVK_PATCHES := $(DXVK_SWAPCHAIN_PATCH) $(DXVK_VULKAN_LIBRARY_PATCH)
+# 没有 WSI 的 ICD（Turnip android 形态）不导出 VK_KHR_swapchain，放宽这条硬性要求。
+DXVK_SWAPCHAIN_EXT_PATCH := $(LIMBO_JNI_ROOT)/patches/dxvk-headless-swapchain-extension.patch
+DXVK_DRAW_PARAMETERS_PATCH := $(LIMBO_JNI_ROOT)/patches/dxvk-optional-shader-draw-parameters.patch
+# DXVK 3.0 起 dxvk_device_info.cpp 里这两处的上下文变了，用 3.x 版本。
+DXVK_3X_SWAPCHAIN_EXT_PATCH := $(LIMBO_JNI_ROOT)/patches/dxvk-3.0.1-headless-swapchain-extension.patch
+DXVK_3X_DRAW_PARAMETERS_PATCH := $(LIMBO_JNI_ROOT)/patches/dxvk-3.0.1-optional-shader-draw-parameters.patch
+DXVK_PATCHES := $(DXVK_SWAPCHAIN_PATCH) $(DXVK_SWAPCHAIN_EXT_PATCH) $(DXVK_VULKAN_LIBRARY_PATCH) $(DXVK_DRAW_PARAMETERS_PATCH)
+DXVK_3X_PATCHES := $(DXVK_SWAPCHAIN_PATCH) $(DXVK_3X_SWAPCHAIN_EXT_PATCH) $(DXVK_VULKAN_LIBRARY_PATCH) $(DXVK_3X_DRAW_PARAMETERS_PATCH)
 # Windows 上 clone 出来的源码是 CRLF，补丁本身是 LF，严格匹配会被判成
 # “不适用”并静默跳过（结果就是补丁没进构建却没有任何报错）。因此统一用
 # --ignore-whitespace 应用，并用反向 --check 区分“已应用”和“真打不上”。
@@ -1741,7 +1830,9 @@ config-dxvk:
 			> "$$cross"; \
 		sed -i "s|^  dxvk_so_version = {'version': .*}|  dxvk_so_version = {}|" \
 			"$$src/meson.build"; \
-		for p in $(DXVK_PATCHES); do \
+		patches="$(DXVK_PATCHES)"; \
+		case "$$v" in 3.*) patches="$(DXVK_3X_PATCHES)" ;; esac; \
+		for p in $$patches; do \
 			name=$$(basename "$$p" .patch); \
 			if git -C "$$src" apply --check --ignore-whitespace "$$p" 2>/dev/null; then \
 				echo ">> dxvk $$v：应用补丁 $$name"; \
@@ -1911,7 +2002,7 @@ ndk-gdb:
 	$(COPY_GDB_SETUP_LIBS)
 	$(ndkgdb) --attach $(PKG_NAME) --verbose -t
 
-distclean: clean-qemu clean-ffi clean-glib clean-pixman clean-slirp clean-spice clean-gtk clean-virgl clean-mesa clean-angle clean-dxvk clean-ncat clean-edk2 clean-symbols clean-ndk clean-vulkan-loader clean-turnip
+distclean: clean-qemu clean-ffi clean-glib clean-pixman clean-slirp clean-spice clean-gtk clean-virgl clean-mesa clean-angle clean-dxvk clean-ncat clean-edk2 clean-symbols clean-ndk clean-vulkan-loader clean-turnip clean-panvk
 
 clean: 
 	make clean-qemu 
@@ -1925,6 +2016,7 @@ clean:
 	make clean-mesa
 	make clean-angle
 	make clean-dxvk
+	make clean-panvk
 	make clean-edk2
 	make clean-symbols
 	make clean-ndk

@@ -13,14 +13,13 @@ package com.freshingair.limbo.machine;
  *
  * <p>候选值必须和 jni/Makefile 里 {@code DXVK_VERSIONS} 构建出来的版本对得上：
  * 运行时由 {@code -device vmvga,dxvk-version=<版本>} 传给 QEMU，QEMU 去加载
- * {@code libdxvk_d3d9_<版本数字>.so}（1.10.3 -> libdxvk_d3d9_1103.so）。
+ * {@code libdxvk_d3d9_<版本数字>.so}（3.0.1 -> libdxvk_d3d9_301.so）。
  * APK 里没有那个版本时，QEMU 会打一行提示后退回默认构建 libdxvk_d3d9.so，
  * 也就是 Makefile 里 {@code DXVK_DEFAULT_VERSION} 那一份。
  *
- * <p>默认 2.7.1（和 Makefile 里 {@code DXVK_TAG} 的默认值一致，也是唯一能直接
- * 用 NDK 编出 ELF 版本的一份）。1.10.3 也列在下拉框里，但上游没有 native
- * （SDL2 WSI）构建，想真的编出这个版本得把 dxvk-native 的 WSI 移植回去；在那
- * 之前构建阶段会跳过它，选中它时运行时退回默认构建。
+ * <p>默认 2.7.1（和 Makefile 里 {@code DXVK_VERSIONS} 的第一项一致）。3.0.1
+ * 同样带 native（SDL2 WSI）构建，构建阶段会为它换用 dxvk-3.0.1-*.patch；
+ * 两份都随 APK 分发，可在设置里切换。
  */
 public final class DxvkVersions {
     /** 不指定版本，直接用引擎里的默认构建。 */
@@ -32,13 +31,13 @@ public final class DxvkVersions {
     /** 下拉框顺序。 */
     public static final String[] OPTIONS = {
             "2.7.1",
-            "1.10.3",
+            "3.0.1",
     };
 
     private DxvkVersions() {
     }
 
-    /** 版本号去掉点/横线，得到 native 库名后缀：1.10.3 -> 1103。 */
+    /** 版本号去掉点/横线，得到 native 库名后缀：3.0.1 -> 301。 */
     public static String sonameSuffix(String version) {
         if (version == null) {
             return "";

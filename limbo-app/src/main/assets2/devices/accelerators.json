@@ -30,6 +30,9 @@
     "args": "-accel henge",
     "mode": "henge",
     "arch": ["arm64"],
-    "features": ["henge"]
+    "features": ["henge"],
+    "appendon": [
+      { "machine": ",gic-version=3,secure=off" }
+    ]
   }
 }

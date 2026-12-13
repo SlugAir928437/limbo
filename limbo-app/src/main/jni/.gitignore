@@ -16,6 +16,7 @@ mesa
 angle
 dxvk
 depot_tools
+panvk
 
 # gclient 配置（fetch-angle 自动生成，solutions 指向 angle/）
 .gclient

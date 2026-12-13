@@ -1,6 +1,28 @@
 --- a/loader/loader.c
 +++ b/loader/loader.c
-@@ -3651,7 +3651,17 @@
+@@ -2915,5 +2915,21 @@
+         next_file = loader_get_next_path(cur_file);
+ 
++        // Limbo: VK_ICD_FILENAMES / VK_DRIVER_FILES may name an ICD shared
++        // library directly. Android's nativeLibraryDir is read-only and has a
++        // per-install path, so a JSON manifest with a fixed library_path
++        // cannot be shipped; accept the .so path as-is.
++        {
++            size_t so_len = strlen(cur_file);
++            if (so_len > 3 && strcmp(cur_file + so_len - 3, ".so") == 0) {
++                VkResult add_res = copy_str_to_string_list(inst, out_files, cur_file, so_len);
++                if (add_res != VK_SUCCESS) {
++                    vk_result = add_res;
++                    break;
++                }
++                continue;
++            }
++        }
++
+         // Is this a JSON file, then try to open it.
+         size_t len = strlen(cur_file);
+         if (is_json(cur_file + len - 5, len)) {
+@@ -3651,7 +3666,22 @@
      for (uint32_t i = 0; i < manifest_files.count; i++) {
          VkResult icd_res = VK_SUCCESS;
  
@@ -12,7 +34,13 @@
 +        size_t manifest_len = strlen(manifest_files.list[i]);
 +        if (manifest_len > 3 && strcmp(manifest_files.list[i] + manifest_len - 3, ".so") == 0) {
 +            icd_details[i].full_library_path = manifest_files.list[i];
-+            icd_details[i].version = 0;
++            // A direct .so has no manifest api_version.  Leaving it at 0 makes
++            // the loader treat the ICD as Vulkan 1.0: the ICD instance is
++            // created with apiVersion 1.0 and Turnip then reports every
++            // Vulkan11/12/13 feature as false, so DXVK rejects the device.
++            // Claim 1.3 here; terminator_CreateInstance still queries the
++            // ICD's real vkEnumerateInstanceVersion and clamps per ICD.
++            icd_details[i].version = VK_API_VERSION_1_3;
 +        } else {
 +            icd_res = loader_parse_icd_manifest(inst, manifest_files.list[i], &icd_details[i], skipped_portability_drivers);
 +        }

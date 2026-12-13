@@ -1,0 +1,14 @@
+diff --git a/src/dxvk/dxvk_device_info.cpp b/src/dxvk/dxvk_device_info.cpp
+--- a/src/dxvk/dxvk_device_info.cpp
++++ b/src/dxvk/dxvk_device_info.cpp
+@@ -884,7 +884,8 @@
+       ENABLE_EXT_FEATURE(khrPresentWait, presentWait, false),
+ 
+-      /* Swapchain, needed for presentation */
+-      ENABLE_EXT(khrSwapchain, true),
++      /* vmvga 只做离屏渲染，从不创建 swapchain；没有 WSI 的 ICD（Turnip
++       * 的 android 形态）不导出 VK_KHR_swapchain，不能当作硬性要求。 */
++      ENABLE_EXT(khrSwapchain, false),
+ 
+       /* Mutable format used to change srgb-ness of swapchain views */
+       ENABLE_EXT(khrSwapchainMutableFormat, false),

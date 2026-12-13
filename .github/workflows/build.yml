@@ -103,7 +103,7 @@ jobs:
       # ia64 任务在 Makefile 里强制 USE_ANGLE=false（没有 virtio-gpu-gl-pci）。
       USE_ANGLE: ${{ github.event.inputs.use_angle || 'true' }}
       # DXVK Native（vmvga 虚拟显卡的 D3D9/D3D11 -> Vulkan 后端）：默认【编译】。
-      # 源码由 `make fetch`（fetch-dxvk：doitsujin/dxvk v2.7.1 + 子模块）准备，
+      # 源码由 `make fetch`（fetch-dxvk：doitsujin/dxvk v2.7.1 / v3.0.1 + 子模块）准备，
       # config-dxvk / dxvk 产出 libdxvk_d3d9.so / libdxvk_d3d11.so /
       # libdxvk_dxgi.so 落到 jniLibs 并随 APK 分发。USE_SDL=false 或 ia64 任务
       # 由 Makefile 自动关闭。
@@ -122,6 +122,11 @@ jobs:
       # pipeline_library，只有 Turnip 能在 Adreno 上满足；loader 负责通过
       # VK_ICD_FILENAMES 加载 Turnip（见 jni/Makefile 的 vulkan-loader / turnip）。
       USE_TURNIP: 'true'
+      # PanVK（Mesa panfrost Vulkan，mali_kbase）随包 ICD：默认【部署】。Mali
+      # 设备上 Turnip（kgsl）拿不到物理设备，DXVK 无法初始化；PanVK 直接对
+      # /dev/mali0 说话，与 Winlator 在 Mali 上用的方案一致。不编源码，构建期
+      # 拉上游固定版本 + sha256 的通用 aarch64 ICD（见 jni/Makefile 的 panvk）。
+      USE_PANVK: 'true'
       # EDK2 客户机 UEFI 固件默认【不编译】；需要时在手动触发时把 build_edk2
       # 选为 true（Makefile 侧对应 USE_EDK2=true）。
       USE_EDK2: ${{ github.event.inputs.build_edk2 || 'false' }}
@@ -434,6 +439,17 @@ jobs:
         run: |
           set -o pipefail
           make turnip USE_TURNIP=true 2>&1 | tee "$LOGDIR/20c-turnip.log"
+
+      # PanVK（Mesa panfrost，mali_kbase）随包 ICD：Mali 设备没有 kgsl，Turnip
+      # 拿不到物理设备，vmvga 3D 会初始化失败（Win7 装 VMware Tools 后黑屏）。
+      # 这里拉上游发布好的通用 aarch64 ICD（版本 + sha256 钉死），与 Turnip 并列
+      # 打包；运行时 QEMU 把两者一起挂进 VK_ICD_FILENAMES，按 GPU 自动生效。
+      - name: 20d/22 部署 PanVK ICD（make panvk）
+        if: env.BUILD_GUEST != 'ia64-softmmu' && env.USE_PANVK == 'true'
+        working-directory: limbo-app/src/main/jni
+        run: |
+          set -o pipefail
+          make panvk USE_PANVK=true 2>&1 | tee "$LOGDIR/20d-panvk.log"
 
       # EDK2（TianoCore）客户机 UEFI 固件。默认【不编译】：只有 USE_EDK2=true
       # （手动触发时将 build_edk2 选为 true）时才执行。固件与 host ABI 无关、只与

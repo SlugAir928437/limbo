@@ -64,6 +64,8 @@ export USE_ANGLE=true
 
 export USE_DXVK=true
 export USE_TURNIP=true
+# Mali GPU 的 Vulkan ICD（Adreno/Turnip 之外的设备）；构建期拉上游预编译包
+export USE_PANVK=true
 # 客户机固件
 export USE_EDK2=false
 ```
@@ -93,6 +95,7 @@ make limbo
 * [getActivity/XXPermissions](https://github.com/getActivity/XXPermissions)（权限请求器）
 * [mesa3d/mesa](https://gitlab.freedesktop.org/mesa/mesa)（Zink 渲染后端 libEGL_zink / libGLESv2_zink；以及 freedreno/Turnip Vulkan 驱动）
 * [Llerey/panvk-kbase-android](https://github.com/Llerey/panvk-kbase-android)（zink 的 Android 表面 `VK_KHR_android_surface` 实现参考）
+* [zenithblue-oss/panvk-kbase-android](https://github.com/zenithblue-oss/panvk-kbase-android)（Mali GPU 的 PanVK/mali_kbase Vulkan ICD，随包分发）
 * [doitsujin/dxvk](https://github.com/doitsujin/dxvk)（D3D9/D3D11 → Vulkan 翻译层，qemu-vmvga 的 3D 后端）
 * [KhronosGroup/Vulkan-Loader](https://github.com/KhronosGroup/Vulkan-Loader)（随包的 Vulkan loader，v1.3.261）
 

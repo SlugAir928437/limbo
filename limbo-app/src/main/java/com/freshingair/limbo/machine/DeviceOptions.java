@@ -38,12 +38,14 @@ import java.util.Map;
  *       <li>{@code mode}：保存到数据库里的值（加速器用）；</li>
  *       <li>{@code append}：条件后缀表 {@code {条件: 追加片段}}，满足条件时把片段
  *           追加到 {@code args} 末尾。条件以 {@code !} 取反；{@code always} 表示
- *           无条件追加；{@code arch=<x86|...>} 按客户机架构匹配；
- *           {@code accel=<tcg|kvm|gunyah|gzvm|henge>} 按当前加速器匹配
- *           （例如 {@code "accel=henge": ",gic-version=3,secure=off"}）；
- *           其余条件名对应运行期设置或构建特性（{@code disableI8042}、
- *           {@code enableNvram}、{@code disableTSC}、{@code mttcg}、{@code venus}
- *           等）。片段里的 {@code {nvram}} 会替换为当前 NVRAM 路径。</li>
+ *           无条件追加；{@code arch=<x86|...>} 按客户机架构匹配；其余条件名对应
+ *           运行期设置或构建特性（{@code disableI8042}、{@code enableNvram}、
+ *           {@code disableTSC}、{@code mttcg}、{@code venus} 等）。片段里的
+ *           {@code {nvram}} 会替换为当前 NVRAM 路径。</li>
+ *       <li>{@code appendon}：加速器专用后缀表，数组元素为 {@code {目标: 追加片段}}，
+ *           选中该加速器时把片段追加到目标选项的 {@code args} 末尾（目前支持
+ *           {@code machine}），例如 {@code "appendon": [{"machine":
+ *           ",gic-version=3,secure=off"}]}。</li>
  *     </ul>
  *   </li>
  * </ul>
@@ -76,9 +78,11 @@ public final class DeviceOptions {
         public final List<String> features;
         public final int minSdk;
         public final Map<String, String> append;
+        public final Map<String, String> appendOn;
 
         Option(String name, String args, String mode, List<String> arch,
-               List<String> features, int minSdk, Map<String, String> append) {
+               List<String> features, int minSdk, Map<String, String> append,
+               Map<String, String> appendOn) {
             this.name = name;
             this.args = args;
             this.mode = mode;
@@ -86,6 +90,7 @@ public final class DeviceOptions {
             this.features = features;
             this.minSdk = minSdk;
             this.append = append;
+            this.appendOn = appendOn;
         }
 
         /** 当前客户机架构是否在可用列表里（空列表或 {@code *} 表示全部）。 */
@@ -175,7 +180,8 @@ public final class DeviceOptions {
         if (!(value instanceof JSONObject)) {
             String args = value == null ? "" : String.valueOf(value);
             return new Option(key, args, null, new ArrayList<String>(),
-                    new ArrayList<String>(), 0, new LinkedHashMap<String, String>());
+                    new ArrayList<String>(), 0, new LinkedHashMap<String, String>(),
+                    new LinkedHashMap<String, String>());
         }
         JSONObject object = (JSONObject) value;
         String args = object.optString("args", "");
@@ -198,7 +204,22 @@ public final class DeviceOptions {
                 append.put(condition, appendObject.optString(condition, ""));
             }
         }
-        return new Option(key, args, mode, arch, features, minSdk, append);
+        LinkedHashMap<String, String> appendOn = new LinkedHashMap<>();
+        JSONArray appendOnArray = object.optJSONArray("appendon");
+        if (appendOnArray != null) {
+            for (int i = 0; i < appendOnArray.length(); i++) {
+                JSONObject target = appendOnArray.optJSONObject(i);
+                if (target == null) {
+                    continue;
+                }
+                Iterator<String> targetKeys = target.keys();
+                while (targetKeys.hasNext()) {
+                    String name = targetKeys.next();
+                    appendOn.put(name, target.optString(name, ""));
+                }
+            }
+        }
+        return new Option(key, args, mode, arch, features, minSdk, append, appendOn);
     }
 
     private static List<String> readStringList(JSONObject object, String field) {
@@ -297,6 +318,19 @@ public final class DeviceOptions {
         return result.toString();
     }
 
+    /** 读取选项声明的 appendon 后缀，例如加速器的 {@code machine} 后缀。 */
+    public static String appendOnFor(Context context, String file, String name, String target) {
+        return appendOnFor(entryFor(context, file, name), target);
+    }
+
+    public static String appendOnFor(Option option, String target) {
+        if (option == null || option.appendOn.isEmpty()) {
+            return "";
+        }
+        String suffix = option.appendOn.get(target);
+        return suffix == null ? "" : fillPlaceholders(suffix);
+    }
+
     /**
      * 条件名 → 运行期设置/构建特性；支持 {@code !} 取反、{@code &} 组合，
      * 以及 {@code arch=<x86|x86_64|arm|arm64|ia64|ia64w>} 架构条件。
@@ -321,11 +355,6 @@ public final class DeviceOptions {
         if (name.startsWith("arch=")) {
             String expected = name.substring("arch=".length());
             value = LimboApplication.arch != null && expected.equals(LimboApplication.arch.name());
-        } else if (name.startsWith("accel=")) {
-            // 当前选中的加速器（Machine#getAccelMode）：henge 等加速器
-            // 需要给机型追加专属后缀时用它作条件。
-            String expected = name.substring("accel=".length());
-            value = machine != null && expected.equals(machine.getAccelMode());
         } else {
             switch (name) {
                 case "always":

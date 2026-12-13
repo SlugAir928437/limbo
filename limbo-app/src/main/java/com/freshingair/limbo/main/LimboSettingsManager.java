@@ -102,7 +102,14 @@ public class LimboSettingsManager extends PreferenceActivity {
      */
     public static String getDxvkVersion(Context context) {
         SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(context);
-        return prefs.getString("dxvkVersion", DxvkVersions.DEFAULT);
+        String value = prefs.getString("dxvkVersion", DxvkVersions.DEFAULT);
+        // 老版本存过已下架的 DXVK（例如 1.10.3），别把它继续传给 QEMU。
+        for (String option : DxvkVersions.OPTIONS) {
+            if (option.equals(value)) {
+                return value;
+            }
+        }
+        return DxvkVersions.DEFAULT;
     }
 
     public static void setDxvkVersion(Context context, String value) {

@@ -1,0 +1,24 @@
+Subject: [PATCH] dxvk 3.0.1: do not require shaderDrawParameters
+
+Turnip (Mesa 25.2) on Adreno does not expose
+VkPhysicalDeviceVulkan11Features::shaderDrawParameters, so DXVK's
+D3D9 device creation aborts with "Device does not support required
+feature: shaderDrawParameters".
+
+Only the DXVK HUD vertex shader reads gl_DrawID, and the HUD is off by
+default.  Treat the feature as optional so D3D9 can run on Turnip; it
+is still enabled on drivers that support it.
+
+diff --git a/src/dxvk/dxvk_device_info.cpp b/src/dxvk/dxvk_device_info.cpp
+--- a/src/dxvk/dxvk_device_info.cpp
++++ b/src/dxvk/dxvk_device_info.cpp
+@@ -852,7 +852,8 @@
+       ENABLE_FEATURE(core.features, vertexPipelineStoresAndAtomics, false),
+       ENABLE_FEATURE(core.features, wideLines, false),
+ 
+-      ENABLE_FEATURE(vk11, shaderDrawParameters, true),
++      /* 只影响 DXVK HUD 的 gl_DrawID；Turnip 不提供该特性。 */
++      ENABLE_FEATURE(vk11, shaderDrawParameters, false),
+       ENABLE_FEATURE(vk11, storageBuffer16BitAccess, true),
+       ENABLE_FEATURE(vk11, storagePushConstant16, false),
+ 

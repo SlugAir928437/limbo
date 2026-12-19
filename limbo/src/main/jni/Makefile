@@ -1354,6 +1354,7 @@ ifeq ($(PANVK_ENABLED),true)
 endif
 	make config-qemu
 	make qemu
+	make bufferiszero-rust
 	make ncat
 	make install
 # 3D 随包件自检。DXVK 开着但 jniLibs 里没有 loader/ICD 时，APK 装到 Adreno
@@ -2040,3 +2041,26 @@ help:
 	@echo "           （默认不编译 EDK2；USE_EDK2=true 时 make limbo 才会带上它。"
 	@echo "            EDK2_ARCHS=\"IA32 X64 ARM AARCH64\" 可一次构建全部；IA64 不在范围内，见 edk2/make_edk2.sh）"
 	@echo " example: export BUILD_GUEST=x86_64-softmmu && export BUILD_HOST=armeabi-v7a && make limbo"
+
+# ---------------------------------------------------------------------------
+# bufferiszero-rs: Rust port of util/bufferiszero.c (built with cargo + NDK)
+# ---------------------------------------------------------------------------
+BUFZERO_RS_SRC   := $(LIMBO_JNI_ROOT)/qemu/rust/bufferiszero-rs
+BUFZERO_RS_OUT   := $(NDK_PROJECT_PATH)/jniLibs/$(APP_ABI_DIR)/libbufferiszero_rs.so
+BUFZERO_NDK_BIN  := $(NDK_ROOT)/toolchains/llvm/prebuilt/$(NDK_ENV)/bin
+
+bufferiszero-rust:
+	@if [ "$(APP_ABI)" != "arm64-v8a" ]; then \
+	    echo ">> bufferiszero-rs: only arm64-v8a is set up, skipping $(APP_ABI)"; exit 0; \
+	fi; \
+	echo ">> Building bufferiszero-rs for $(APP_ABI)"; \
+	CARGO_BIN=$$( [ -x "$$HOME/.cargo/bin/cargo" ] && echo "$$HOME/.cargo/bin/cargo" || echo cargo ); \
+	( cd "$(BUFZERO_RS_SRC)" && \
+	  CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$(BUFZERO_NDK_BIN)/aarch64-linux-android24-clang" \
+	  CC_aarch64_linux_android="$(BUFZERO_NDK_BIN)/aarch64-linux-android24-clang" \
+	  AR_aarch64_linux_android="$(BUFZERO_NDK_BIN)/llvm-ar" \
+	  "$$CARGO_BIN" build --release --target aarch64-linux-android \
+	) || exit 1; \
+	cp -f "$(BUFZERO_RS_SRC)/target/aarch64-linux-android/release/libbufferiszero_rs.so" "$(BUFZERO_RS_OUT)" || exit 1; \
+	$(STRIP) "$(BUFZERO_RS_OUT)" || true; \
+	echo ">> $(BUFZERO_RS_OUT)"

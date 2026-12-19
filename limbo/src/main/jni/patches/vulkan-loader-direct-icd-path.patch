@@ -22,7 +22,7 @@
          // Is this a JSON file, then try to open it.
          size_t len = strlen(cur_file);
          if (is_json(cur_file + len - 5, len)) {
-@@ -3651,7 +3666,22 @@
+@@ -3651,7 +3666,23 @@
      for (uint32_t i = 0; i < manifest_files.count; i++) {
          VkResult icd_res = VK_SUCCESS;
  

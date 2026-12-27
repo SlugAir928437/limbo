@@ -21,13 +21,16 @@ package com.freshingair.limbo.main;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import androidx.appcompat.app.AlertDialog;
+import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
+import android.preference.ListPreference;
 import android.preference.MultiSelectListPreference;
 import android.preference.Preference;
 import android.preference.PreferenceActivity;
@@ -35,6 +38,7 @@ import android.preference.PreferenceManager;
 import android.text.InputType;
 import android.text.method.HideReturnsTransformationMethod;
 import android.text.method.PasswordTransformationMethod;
+import android.util.Log;
 import android.view.View;
 import android.widget.Button;
 import android.widget.EditText;
@@ -43,6 +47,7 @@ import android.widget.TextView;
 
 import com.freshingair.limbo.R;
 import com.freshingair.limbo.machine.DxvkVersions;
+import com.freshingair.limbo.machine.ExternalVulkanDrivers;
 import com.freshingair.limbo.network.NetworkUtils;
 import com.freshingair.limbo.toast.ToastUtils;
 
@@ -57,6 +62,9 @@ import java.util.Set;
 
 public class LimboSettingsManager extends PreferenceActivity {
     private static final String TAG = "LimboSettingsManager";
+    private static final int REQUEST_IMPORT_VULKAN_DRIVER = 0x5644;
+
+    private ListPreference externalDriverPreference;
 
     // DNS server
     static String getDNSServer(Context context) {
@@ -132,6 +140,36 @@ public class LimboSettingsManager extends PreferenceActivity {
         SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(context);
         String value = prefs.getString("vulkanLoader", VULKAN_LOADER_BUNDLED);
         return VULKAN_LOADER_SYSTEM.equals(value) ? VULKAN_LOADER_SYSTEM : VULKAN_LOADER_BUNDLED;
+    }
+
+    /** 设置里选中的外部 Vulkan 驱动 id；空串表示不使用外部驱动。 */
+    public static String getExternalVulkanDriverId(Context context) {
+        SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(context);
+        String value = prefs.getString("externalVulkanDriver", "");
+        return value == null ? "" : value;
+    }
+
+    public static void setExternalVulkanDriverId(Context context, String id) {
+        SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(context);
+        SharedPreferences.Editor edit = prefs.edit();
+        edit.putString("externalVulkanDriver", id == null ? "" : id);
+        edit.apply();
+    }
+
+    /**
+     * 当前选中外部驱动的 .so 绝对路径；没选或文件已不存在时返回 null。
+     * 启动虚拟机时交给 QEMU 的 vmvga 3D 后端使用。
+     */
+    public static String getExternalVulkanDriverPath(Context context) {
+        String id = getExternalVulkanDriverId(context);
+        if (id.isEmpty()) {
+            return null;
+        }
+        String path = ExternalVulkanDrivers.getLibraryPath(context, id);
+        if (path == null) {
+            Log.w(TAG, "选中的外部 Vulkan 驱动已不存在: " + id);
+        }
+        return path;
     }
 
     // updates
@@ -531,6 +569,122 @@ public class LimboSettingsManager extends PreferenceActivity {
         return prefs.getString("diskCachePref", context.getString(R.string.Default));
     }
 
+    /** 初始化“外部 Vulkan 驱动”和“导入外部驱动”两个设置项。 */
+    private void setupExternalVulkanDriverPreferences() {
+        Preference importPreference = getPreferenceManager().findPreference("importVulkanDriver");
+        if (importPreference != null) {
+            importPreference.setOnPreferenceClickListener(preference -> {
+                pickVulkanDriverFile();
+                return true;
+            });
+        }
+        Preference preference = getPreferenceManager().findPreference("externalVulkanDriver");
+        if (preference instanceof ListPreference) {
+            externalDriverPreference = (ListPreference) preference;
+            externalDriverPreference.setOnPreferenceChangeListener((pref, newValue) -> {
+                String id = newValue == null ? "" : String.valueOf(newValue);
+                externalDriverPreference.setSummary(externalVulkanDriverSummary(id));
+                return true;
+            });
+            refreshExternalVulkanDriverPreference();
+        }
+    }
+
+    private void refreshExternalVulkanDriverPreference() {
+        if (externalDriverPreference == null) {
+            return;
+        }
+        List<ExternalVulkanDrivers.Driver> drivers = ExternalVulkanDrivers.list(this);
+        CharSequence[] entries = new CharSequence[drivers.size() + 1];
+        CharSequence[] values = new CharSequence[drivers.size() + 1];
+        entries[0] = getString(R.string.externalVulkanDriverNone);
+        values[0] = "";
+        for (int i = 0; i < drivers.size(); i++) {
+            entries[i + 1] = drivers.get(i).displayLabel();
+            values[i + 1] = drivers.get(i).id;
+        }
+        externalDriverPreference.setEntries(entries);
+        externalDriverPreference.setEntryValues(values);
+
+        String selected = getExternalVulkanDriverId(this);
+        boolean found = false;
+        for (CharSequence value : values) {
+            if (value != null && value.toString().equals(selected)) {
+                found = true;
+                break;
+            }
+        }
+        if (!found) {
+            selected = "";
+            setExternalVulkanDriverId(this, "");
+        }
+        externalDriverPreference.setValue(selected);
+        externalDriverPreference.setSummary(externalVulkanDriverSummary(selected));
+    }
+
+    private String externalVulkanDriverSummary(String id) {
+        if (id == null || id.isEmpty()) {
+            return getString(R.string.externalVulkanDriverNone);
+        }
+        ExternalVulkanDrivers.Driver driver = ExternalVulkanDrivers.find(this, id);
+        return driver != null ? driver.displayLabel() : getString(R.string.externalVulkanDriverNone);
+    }
+
+    private void pickVulkanDriverFile() {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("*/*");
+        try {
+            startActivityForResult(intent, REQUEST_IMPORT_VULKAN_DRIVER);
+        } catch (ActivityNotFoundException e) {
+            ToastUtils.toastShort(this, getString(R.string.vulkanDriverImportFailed,
+                    getString(android.R.string.no)));
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != REQUEST_IMPORT_VULKAN_DRIVER || resultCode != Activity.RESULT_OK
+                || data == null) {
+            return;
+        }
+        final Uri uri = data.getData();
+        if (uri == null) {
+            return;
+        }
+        final Context appContext = getApplicationContext();
+        ToastUtils.toastShort(this, getString(R.string.vulkanDriverImporting));
+        new Thread(() -> {
+            try {
+                ExternalVulkanDrivers.Driver driver =
+                        ExternalVulkanDrivers.importFromUri(appContext, uri);
+                setExternalVulkanDriverId(appContext, driver.id);
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) {
+                        return;
+                    }
+                    refreshExternalVulkanDriverPreference();
+                    ToastUtils.toastLong(this,
+                            getString(R.string.vulkanDriverImported, driver.displayLabel()));
+                });
+            } catch (Throwable t) {
+                Log.e(TAG, "导入外部 Vulkan 驱动失败", t);
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) {
+                        return;
+                    }
+                    String detail = t.getMessage();
+                    if (detail == null || detail.isEmpty()) {
+                        detail = t.getClass().getSimpleName();
+                    }
+                    ToastUtils.toastLong(this,
+                            getString(R.string.vulkanDriverImportFailed, detail));
+                });
+            }
+        }, "vulkan-driver-import").start();
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -541,6 +695,7 @@ public class LimboSettingsManager extends PreferenceActivity {
         migrateCpuAffinityPreference();
         addPrefs();
         setupCpuAffinityPreference();
+        setupExternalVulkanDriverPreferences();
         // "显示 GTK 内置菜单" 只对 GTK 显示方式有意义。这里按“当前安装包
         // 是否支持 GTK”判断，而不是机器当前选择的显示方式：用户通常先打开
         // 这个开关、再把机器切到 GTK，按当前 UI 判断会让开关根本找不到。

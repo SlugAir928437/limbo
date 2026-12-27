@@ -398,5 +398,12 @@
     <string name="vulkanLoaderSystem">系统（厂商驱动）</string>
     <string name="vulkanLoader">Vulkan loader</string>
     <string name="vulkanLoaderSummary">vmvga 3D 使用的 Vulkan 实现。随包分发为 Khronos loader + Turnip/PanVK；系统则使用设备的 libvulkan.so 与厂商 ICD。厂商驱动需支持 Vulkan 1.3 + maintenance5，否则 vmvga 3D 会自动关闭。</string>
+    <string name="externalVulkanDriver">外部 Vulkan 驱动</string>
+    <string name="externalVulkanDriverNone">不使用（沿用上方 Vulkan loader 设置）</string>
+    <string name="importVulkanDriver">导入外部驱动…</string>
+    <string name="importVulkanDriverSummary">导入 PanVK/Turnip 驱动包（含 meta.json 与 .so 的 .adpkg.zip）或单个 .so 文件。</string>
+    <string name="vulkanDriverImporting">正在导入驱动…</string>
+    <string name="vulkanDriverImported">已导入：%1$s</string>
+    <string name="vulkanDriverImportFailed">导入失败：%1$s</string>
 
 </resources>

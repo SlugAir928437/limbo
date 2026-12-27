@@ -64,7 +64,9 @@ import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.Locale;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
@@ -359,14 +361,71 @@ public class VMExecutor extends MachineExecutor {
      * <p>bundled：随包的 libvulkan_limbo.so + Turnip/PanVK ICD；
      * system：设备的 libvulkan.so + 厂商 ICD。QEMU 在 vmvga realize 时读取
      * {@code LIMBO_VULKAN_LOADER}（见 hw/display/vmware_vga_dxvk.c）。
+     *
+     * <p>设置里选中了“外部 Vulkan 驱动”时，仍使用随包的 Khronos loader，但只
+     * 挂载导入的那一个 ICD。QEMU 对显式的 LIMBO_VULKAN_LIBRARY / LIMBO_VULKAN_ICD
+     * / LIMBO_VULKAN_ICD_PANVK 优先级更高；但已安装的 libqemu 还没有
+     * LIMBO_VULKAN_LOADER 的“不回退随包件”逻辑，ICD 变量留空仍会把随包的
+     * Turnip/PanVK 一起塞进 VK_ICD_FILENAMES。两个 PanVK 同时初始化可能拖死
+     * vmvga realize（此时还没走到显示初始化，所以 SDL/GTK 都是黑屏），因此
+     * 给 PanVK 槽位放一个不存在的 .so 路径，让 loader 跳过它。
      */
     private void applyVulkanLoaderMode() {
-        String mode = LimboSettingsManager.getVulkanLoaderMode(LimboApplication.getInstance());
-        try {
-            Os.setenv("LIMBO_VULKAN_LOADER", mode, true);
-        } catch (Throwable t) {
-            Log.w(TAG, "setenv LIMBO_VULKAN_LOADER=" + mode + " 失败: " + t);
+        Context context = LimboApplication.getInstance();
+        Map<String, String> env = buildVulkanEnvironment(context);
+        for (Map.Entry<String, String> entry : env.entrySet()) {
+            try {
+                Os.setenv(entry.getKey(), entry.getValue(), true);
+            } catch (Throwable t) {
+                Log.w(TAG, "setenv " + entry.getKey() + "=" + entry.getValue() + " 失败: " + t);
+            }
         }
+    }
+
+    /**
+     * 构造 vmvga 3D 需要的 Vulkan 环境变量。
+     *
+     * <p>没有选外部驱动时：显式把 LIMBO_VULKAN_LIBRARY / LIMBO_VULKAN_ICD /
+     * LIMBO_VULKAN_ICD_PANVK 置空，让 QEMU 按 LIMBO_VULKAN_LOADER 走原有逻辑，
+     * 也顺便清掉同一进程里上一次启动留下的外部驱动设置。
+     */
+    private static Map<String, String> buildVulkanEnvironment(Context context) {
+        Map<String, String> env = new LinkedHashMap<>();
+        String driverPath = LimboSettingsManager.getExternalVulkanDriverPath(context);
+        if (driverPath != null) {
+            env.put("LIMBO_VULKAN_LOADER", LimboSettingsManager.VULKAN_LOADER_SYSTEM);
+            env.put("LIMBO_VULKAN_LIBRARY", bundledVulkanLoaderPath(context));
+            env.put("LIMBO_VULKAN_ICD", driverPath);
+            env.put("LIMBO_VULKAN_ICD_PANVK", disabledPanvkIcdPath(context));
+        } else {
+            env.put("LIMBO_VULKAN_LOADER",
+                    LimboSettingsManager.getVulkanLoaderMode(context));
+            env.put("LIMBO_VULKAN_LIBRARY", "");
+            env.put("LIMBO_VULKAN_ICD", "");
+            env.put("LIMBO_VULKAN_ICD_PANVK", "");
+        }
+        return env;
+    }
+
+    /** 随包 Khronos loader 的路径；APK 内直读时交回裸库名让 linker 自己找。 */
+    private static String bundledVulkanLoaderPath(Context context) {
+        String dir = FileUtils.getNativeLibSearchDir(context);
+        if (dir == null || dir.contains("!/")) {
+            return "libvulkan_limbo.so";
+        }
+        return dir + "/libvulkan_limbo.so";
+    }
+
+    /**
+     * 占位 ICD 路径：文件不存在，loader 加载失败后跳过该条目。用来阻止 QEMU
+     * 在外部驱动模式下把随包 PanVK 也拼进 VK_ICD_FILENAMES。
+     */
+    private static String disabledPanvkIcdPath(Context context) {
+        File dir = context.getCacheDir();
+        if (dir == null) {
+            dir = context.getFilesDir();
+        }
+        return new File(dir, "limbo-disabled-panvk.so").getAbsolutePath();
     }
 
     /**
@@ -2110,11 +2169,13 @@ public class VMExecutor extends MachineExecutor {
             localeName += "_" + locale.getCountry();
         }
         sb.append("export LIMBO_LANG=").append(shq(localeName)).append("\n");
-        // vmvga 3D 的 Vulkan loader 来源（随包 / 系统）：root 子进程没有 JNI
-        // 入口，同样用环境变量传给 native。
-        sb.append("export LIMBO_VULKAN_LOADER=")
-                .append(shq(LimboSettingsManager.getVulkanLoaderMode(
-                        LimboApplication.getInstance()))).append("\n");
+        // vmvga 3D 的 Vulkan loader 来源（随包 / 系统 / 外部驱动）：root 子进程
+        // 没有 JNI 入口，同样用环境变量传给 native。
+        for (Map.Entry<String, String> entry
+                : buildVulkanEnvironment(LimboApplication.getInstance()).entrySet()) {
+            sb.append("export ").append(entry.getKey()).append('=')
+                    .append(shq(entry.getValue())).append("\n");
+        }
         sb.append("export LD_LIBRARY_PATH=").append(shq(nativeLibDir)).append("\n");
         sb.append("export CLASSPATH=").append(shq(apkPath)).append("\n");
         sb.append("echo $$ > ").append(shq(pidFile.getAbsolutePath())).append("\n");

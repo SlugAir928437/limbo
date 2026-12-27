@@ -38,6 +38,19 @@
             android:summary="@string/vulkanLoaderSummary"
             android:title="@string/vulkanLoader" />
 
+        <!-- 可选的外部 PanVK/Turnip 驱动：选中后覆盖上面的 Vulkan loader
+             选择，使用随包 Khronos loader 加载导入的 ICD。下次启动 VM 生效。 -->
+        <ListPreference
+            android:defaultValue=""
+            android:key="externalVulkanDriver"
+            android:summary="@string/externalVulkanDriverNone"
+            android:title="@string/externalVulkanDriver" />
+
+        <Preference
+            android:key="importVulkanDriver"
+            android:summary="@string/importVulkanDriverSummary"
+            android:title="@string/importVulkanDriver" />
+
         <CheckBoxPreference
             android:defaultValue="false"
             android:key="AlwaysShowMenuToolbar"
